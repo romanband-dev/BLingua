@@ -1,0 +1,404 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  --bg: #f7f8fc;
+  --paper: #fff;
+  --ink: #20223c;
+  --muted: #6c7089;
+  --line: #e8e9f2;
+  --tint: #efecff;
+  --accent: #6550df;
+  --mint: #dcf7ed;
+  --teal: #108168;
+  --danger: #b83449;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+}
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161622;
+  --paper: #222337;
+  --ink: #f4f3ff;
+  --muted: #bcbdd5;
+  --line: #36384c;
+  --accent: #b9adff;
+  --tint: #393460;
+  --mint: #18423a;
+  --teal: #7ce1c3;
+  --danger: #ff95a7;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+.brand {
+  letter-spacing: -0.035em;
+  line-height: 1.22;
+}
+h1 {
+  font-size: 34px;
+}
+h2 {
+  font-size: 23px;
+}
+h3 {
+  font-size: 20px;
+}
+p {
+  margin: 12px 0;
+}
+small {
+  font-size: 14px;
+  color: var(--muted);
+  display: block;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  min-width: 0;
+}
+button,
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+button,
+.row,
+.wrap,
+.brand,
+.badge,
+.top,
+.title small {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+button {
+  justify-content: center;
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 12px 17px;
+  transition:
+    transform 0.16s,
+    filter 0.16s,
+    background 0.16s;
+}
+button:hover {
+  filter: brightness(0.96);
+}
+button:active {
+  transform: scale(0.97);
+}
+button:disabled {
+  opacity: 0.5;
+}
+svg {
+  flex: none;
+}
+.primary,
+.green {
+  background: #6954e9;
+  color: white;
+  box-shadow: 0 3px 0 #523fc7;
+}
+.green {
+  background: #10866e;
+  box-shadow: 0 3px 0 #086553;
+}
+.link,
+a,
+.round {
+  color: var(--accent);
+}
+.round {
+  border-radius: 50%;
+  padding: 11px;
+  background: var(--tint);
+}
+.link {
+  background: none;
+}
+.danger {
+  color: var(--danger);
+}
+.row {
+  justify-content: space-between;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+.stack,
+.grid,
+.tools {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.panel,
+dialog,
+.gridtable {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 26px;
+  box-shadow: 0 4px 10px #24255d04;
+  overflow-wrap: anywhere;
+}
+dialog {
+  width: min(560px, 94vw);
+  color: var(--ink);
+  max-height: 90dvh;
+}
+dialog[open],
+.practice,
+article {
+  animation: enter 0.23s ease-out;
+}
+dialog::backdrop {
+  background: #15142d66;
+  backdrop-filter: blur(4px);
+}
+dialog > .row:first-child {
+  margin-bottom: 20px;
+}
+@keyframes enter {
+  from {
+    transform: translateY(6px);
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+label {
+  font-size: 14px;
+  font-weight: 600;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+input:not([type="checkbox"]),
+textarea,
+select,
+.categories {
+  width: 100%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 12px;
+  font-size: 16px;
+  font-weight: 400;
+}
+textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+details input {
+  margin: 12px 0;
+}
+details label {
+  display: flex;
+  align-items: center;
+  background: var(--bg);
+  padding: 6px;
+  border-radius: 10px;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+pre {
+  white-space: pre-wrap;
+}
+#toast:not(:empty):not([hidden]) {
+  position: fixed;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 20px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 16px;
+  z-index: 10;
+  width: max-content;
+  max-width: 90vw;
+}
+[hidden] {
+  display: none !important;
+}
+progress {
+  display: block;
+  width: 100%;
+  appearance: none;
+  height: 9px;
+  margin-top: 9px;
+  background: var(--bg);
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  accent-color: var(--accent);
+}
+progress::-webkit-progress-bar {
+  background: var(--bg);
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 10px;
+}
+.Expressions progress::-webkit-progress-value {
+  background: #28b998;
+}
+.tools {
+  grid-template-columns: 2fr 1fr 1fr;
+  margin: 20px 0;
+  align-items: start;
+}
+.card {
+  display: block;
+  text-align: left;
+  font-weight: 400;
+}
+.card h2 {
+  margin: 10px 0;
+}
+.card progress {
+  margin-top: 18px;
+}
+.gridtable {
+  padding: 0;
+  overflow: auto;
+  max-height: 65dvh;
+}
+table {
+  border-spacing: 0;
+  width: 100%;
+}
+th,
+td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+td:first-child,
+th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+th:first-child {
+  z-index: 3;
+}
+table button {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  font-weight: 400;
+  font-size: 14px;
+  width: 100%;
+  text-align: left;
+}
+th button {
+  font-weight: bold;
+  background: var(--bg);
+  border-radius: 0;
+}
+.lesson {
+  margin: 16px 0;
+}
+.lesson strong,
+.marker {
+  color: var(--accent);
+}
+.formula,
+.rule,
+.lesson code {
+  background: var(--tint);
+  padding: 6px;
+  border-radius: 8px;
+}
+.example {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  min-height: 75px;
+}
+.example button {
+  float: right;
+  margin-left: 8px;
+}
+.narrow {
+  max-width: 660px;
+  margin: auto;
+}
+.practice {
+  margin-top: 22px;
+  text-align: center;
+}
+.practice h1 {
+  margin: 28px 0;
+}
+.practice .lesson,
+.practice .example {
+  text-align: left;
+}
+.grades {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 20px auto 0;
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding: 8px 0;
+}
+.grades button {
+  padding: 12px 4px;
+}
+.success {
+  background: var(--mint);
+  color: var(--teal);
+  animation: enter 0.3s;
+}
+.failure {
+  border-color: var(--danger);
+}
+.failure h3 {
+  color: var(--danger);
+}
+mark {
+  background: #ffdad8;
+  color: #9b2135;
+  border-radius: 4px;
+}

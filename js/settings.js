@@ -1,0 +1,115 @@
+import { cfg, state, configure, api, sync, resolve, error } from "./store.js";
+import { $, btn, page, select, input, esc, toast } from "./ui.js";
+export function statusInfo() {
+  if (!$("#conflicts")) return;
+  $("#last").textContent =
+    "Последняя синхронизация · " +
+    (state.last ? new Date(state.last).toLocaleString("ru") : "—") +
+    " · В очереди " +
+    Object.keys(state.pending).length;
+  $("#conflicts").innerHTML =
+    esc(error) +
+    Object.entries(state.conflicts)
+      .map(
+        ([id, c]) =>
+          `<div class="panel"><h3>Конфликт версий</h3>${[
+            ["Устройство", state.pending[id].row],
+            ["Таблица", c.remote],
+          ]
+            .map(
+              ([k, r]) =>
+                "<details><summary>" +
+                k +
+                "</summary><pre>" +
+                esc(JSON.stringify(r, null, 2) || "Удалено") +
+                "</pre></details>",
+            )
+            .join(
+              "",
+            )}<p>Выберите версию для обеих копий</p>${btn("local", "Устройство", "", id)} ${btn("remote", "Таблица", "", id)}</div>`,
+      )
+      .join("");
+}
+const voices = () =>
+  Object.fromEntries([
+    ["", "Системный"],
+    ...(window.speechSynthesis?.getVoices() || [])
+      .filter((v) => v.lang.startsWith("en"))
+      .map((v) => [v.name, v.name]),
+  ]);
+export function settings() {
+  page.innerHTML = `<form id="settings" class="stack narrow">
+ <div class="panel stack"><h2>Обучение</h2>
+ <label>Тема${select("theme", { light: "Светлая", dark: "Тёмная" }, cfg.theme)}</label>
+ ${input("count", "Карточек за тренировку", cfg.count, "number", "min=1 max=10000 required")}
+ ${input("days", "Интервалы в днях для 10 уровней", cfg.days.join(", "))}
+ <div class="grid">${["fast", "slow"].map((k, i) => input(k, i ? "Медленнее, с" : "Быстрее, с", cfg[k], "number", "min=0.1 step=0.1 required")).join("")}</div>
+ <label>Английский голос${select("voice", voices(), cfg.voice)}</label>
+ ${input("rate", "Скорость озвучивания", cfg.rate, "number", "step=0.1 min=0.5 max=2 required")}<button class="primary">Сохранить</button></div>
+ <div class="panel stack"><h2>Google Sheets</h2>
+ ${input("sheet", "Ссылка на таблицу", cfg.sheet, "url")}${/^https:\/\/docs\.google\.com\/spreadsheets\//.test(cfg.sheet) ? '<a target="_blank" rel="noopener" href="' + esc(cfg.sheet) + '">Открыть таблицу</a>' : ""}
+ ${input("url", "URL Apps Script · оставьте пустым для демо", cfg.url, "url")}
+ ${input("token", "Токен владельца · хранится на устройстве", cfg.token, "password", "autocomplete=off")}
+ <small id="last"></small><div id="conflicts"></div><div class="wrap"><button class="primary">Сохранить</button>${btn("check", "Проверить Sheets")}${btn("sync", "Синхронизировать")}</div></div>
+ <div class="panel stack"><h2>Генерация с AI</h2><label>Провайдер${select("provider", { OpenAI: "OpenAI", OpenRouter: "OpenRouter" }, cfg.provider)}</label>
+ ${input("model", "Модель", cfg.model || "gpt-4o-mini")}
+ ${input("key", "Новый ключ · пустое поле сохранит текущий", "", "password", "autocomplete=new-password")}
+ <small>Ключ отправляется только в сохранённый Apps Script и хранится в Script Properties. При смене провайдера задайте новый ключ.</small>
+ ${btn("aiSettings", "Обновить AI на сервере", "primary")}${btn("testAI", "Проверить AI")}</div></form>`;
+  statusInfo();
+  if (window.speechSynthesis)
+    speechSynthesis.onvoiceschanged = () => {
+      const v = $("[name=voice]");
+      if (v) v.outerHTML = select("voice", voices(), v.value || cfg.voice);
+    };
+  $("#settings").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const f = e.target.elements,
+        next = { ...cfg };
+      for (const k of ["theme", "voice", "url", "token", "sheet"])
+        next[k] = f[k].value.trim();
+      for (const k of ["rate", "fast", "slow", "count"]) next[k] = +f[k].value;
+      next.days = f.days.value.split(",").map(Number);
+      if (
+        next.days.length !== 10 ||
+        next.days.some((n) => !Number.isInteger(n) || n < 1 || n > 3650) ||
+        next.fast >= next.slow
+      )
+        throw Error("Проверьте 10 интервалов и порядок порогов");
+      if (next.url !== cfg.url && next.url) await api("check", {}, next);
+      await configure(next);
+      document.body.dataset.theme = cfg.theme;
+      settings();
+      sync();
+      toast("Настройки сохранены");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+}
+export const preferences = {
+  local: (id) => resolve(id, true),
+  remote: (id) => resolve(id, false),
+  check: async () => {
+    const f = $("#settings").elements;
+    await api(
+      "check",
+      {},
+      { url: f.url.value.trim(), token: f.token.value.trim() },
+    );
+    toast("Таблица доступна");
+  },
+  testAI: async () =>
+    toast((await api("testAI")) ? "AI отвечает" : "Проверьте модель"),
+  aiSettings: async () => {
+    const f = $("#settings").elements,
+      provider = f.provider.value,
+      model = f.model.value.trim(),
+      key = f.key.value.trim();
+    f.key.value = "";
+    await api("settings", { provider, model, key });
+    await configure({ ...cfg, provider, model });
+    toast("AI настроен");
+  },
+};
