@@ -456,7 +456,7 @@ function writing() {
   frame(
     "<h3>" +
       esc(run.pack.writing) +
-      "</h3><small>Около 10 предложений на английском</small>" +
+      "</h3><small>Aim for about 10 sentences.</small>" +
       (run.first
         ? "<details open><summary>Первая версия</summary><p>" +
           esc(run.original) +

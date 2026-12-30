@@ -10,7 +10,7 @@ import {
   normalize,
 } from "./model.js";
 import { materials, state, cfg, find, save, sync } from "./store.js";
-import { $, page, btn, input, select, icon, esc, toast, num } from "./ui.js";
+import { $, page, btn, input, select, icon, esc, toast, num, levelBadge } from "./ui.js";
 import { filters, selected, matches, content, sound } from "./library.js";
 let hooks,
   examples = false,
@@ -130,7 +130,7 @@ function next() {
     return toast("Сначала разрешите конфликт в настройках");
   }
   if (fast || examples) item = cards(record).find((c) => c.id === item.id);
-  page.innerHTML = `<div class="narrow"><div class="row">${hooks?.label ? hooks.label + " ·" : ""} ${num(queue.length + 1)}${hooks ? btn("go", "Пауза", "link", "home") : btn("finish", "Завершить", "link")}</div><progress max="${total}" value="${total - queue.length - 1}"></progress>
+  page.innerHTML = `<div class="narrow"><div class="row wrap">${hooks?.label || ""}<div>${num(queue.length + 1)} ${levelBadge(fast || examples ? item.level : record.review_level)}</div>${hooks ? btn("go", "Пауза", "link", "home") : btn("finish", "Завершить", "link")}</div><progress max="${total}" value="${total - queue.length - 1}"></progress>
  <div class="panel practice">
  <h1>${esc(fast || examples ? item.ru : record.translation_ru || title(record))}</h1><div id="answer">${fast ? `<div class="micbox">${btn("listen", icon("mic"), "round")}<small id="voice" role="status"></small><div id="rescue"></div></div>` : btn("reveal", "Показать", "primary")}</div></div>
  ${fast ? `<details id="manual"><summary>Другой способ ответа</summary><div class="row"><input id="typed" lang="en" autocomplete="off" placeholder="Ваш ответ">${btn("submit", "Проверить", "primary")}</div><div class="wrap">${btn("skip", "Не знаю")}${hooks ? "" : btn("accept", "Засчитать ответ")}</div></details>` : ""}</div>`;

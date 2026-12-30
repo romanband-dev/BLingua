@@ -113,3 +113,11 @@ export function speak(text) {
   };
   speechSynthesis.speak(u);
 }
+
+// One color per pair of levels, with a separate shade for mastery.
+const levelColors = [
+  "#cb2938", "#ff9e39", "#ffdf54", "#a4df57", "#138044", "#03452e",
+];
+export function levelBadge(level) {
+  return `<strong class="levelBadge" style="--level-bg:${levelColors[Math.floor(level / 2)]};--level-fg:${level < 2 || level >= 8 ? "#fff" : "#102817"}" aria-label="Уровень ${level} из 10">${level}/10</strong>`;
+}

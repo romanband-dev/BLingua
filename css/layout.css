@@ -1037,3 +1037,22 @@ body[data-theme="dark"] .shelf[data-kind="Topics"] {
 .correction li {
   font-size: 14px;
 }
+
+.levelBadge {
+  display: inline-block;
+  flex: none;
+  min-width: 43px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  color: var(--level-fg);
+  background: var(--level-bg);
+  font: 700 12px/16px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.card .levelBadge {
+  float: right;
+  margin-left: 6px;
+}

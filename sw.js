@@ -1,5 +1,5 @@
 const prefix = "lingua-" + self.registration.scope + "-",
-  version = prefix + "6.4";
+  version = prefix + "6.6";
 const assets = [
   "./",
   "index.html",

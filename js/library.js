@@ -19,6 +19,7 @@ import {
   input,
   select,
   icon,
+  levelBadge,
   modal,
   toast,
   dialog,
@@ -179,7 +180,12 @@ export function list() {
                     '<td title="' +
                     esc(String(r[k]).slice(0, 240)) +
                     '">' +
-                    btn("cell", esc(r[k]) || "—", "", r.id + ":" + k) +
+                    btn(
+                      "cell",
+                      k === "review_level" ? levelBadge(r[k]) : esc(r[k]) || "—",
+                      "",
+                      r.id + ":" + k,
+                    ) +
                     "</td>",
                 )
                 .join("") +
@@ -191,7 +197,7 @@ export function list() {
           .map((r) =>
             btn(
               "view",
-              `<small>${r.review_level}/10</small><h2>${esc(title(r))}</h2><span>${esc(r.translation_ru || r.category)}</span><progress max="10" value="${r.review_level}"></progress>`,
+              `${r.type === T ? "" : levelBadge(r.review_level)}<h2>${esc(title(r))}</h2><span>${esc(r.translation_ru || r.category)}</span>`,
               "panel card",
               r.id,
             ),
@@ -275,7 +281,7 @@ export const actions = {
     const r = find(id);
     modal(
       title(r),
-      `<div class="row wrap"><small>${r.type === T ? "Топик" : "Уровень " + r.review_level} · ${esc(r.category)}</small>${sound(title(r))}</div>${content(r)}${r.type === T ? "" : '<div class="wrap trainOne">' + btn("trainOne", "Повторить", "", id) + (r.type === E ? btn("sprintOne", "Спринт", "", id) : "") + "</div>"}<div class="row">${btn("edit", "Редактировать", "primary", id)}${btn("delete", "Удалить", "danger", id)}</div>`,
+      `<div class="row wrap"><small>${r.type === T ? "Топик" : levelBadge(r.review_level)} · ${esc(r.category)}</small>${sound(title(r))}</div>${content(r)}${r.type === T ? "" : '<div class="wrap trainOne">' + btn("trainOne", "Повторить", "", id) + (r.type === E ? btn("sprintOne", "Спринт", "", id) : "") + "</div>"}<div class="row">${btn("edit", "Редактировать", "primary", id)}${btn("delete", "Удалить", "danger", id)}</div>`,
     );
   },
   edit: (id) => editor(find(id).type, find(id)),

@@ -5,6 +5,7 @@ import {
   $,
   btn,
   icon,
+  levelBadge,
   esc,
   modal,
   dialog,
@@ -71,7 +72,7 @@ function shelf(type) {
     .map((r) =>
       btn(
         "view",
-        `<i class="shelfIcon" aria-hidden="true">${icon(type === T ? "mic" : type)}</i><span>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></span>${type === T ? "" : "<small>Ур. " + r.review_level + "</small>"}`,
+        `<i class="shelfIcon" aria-hidden="true">${icon(type === T ? "mic" : type)}</i><span>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></span>${type === T ? "" : levelBadge(r.review_level)}`,
         "shelfItem",
         r.id,
       ),
