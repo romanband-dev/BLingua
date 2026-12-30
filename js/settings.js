@@ -44,7 +44,7 @@ export function settings() {
  ${input("count", "Карточек за тренировку", cfg.count, "number", "min=1 max=10000 required")}
  ${input("days", "Интервалы в днях для 10 уровней", cfg.days.join(", "))}
  <div class="grid">${["fast", "slow"].map((k, i) => input(k, i ? "Медленнее, с" : "Быстрее, с", cfg[k], "number", "min=0.1 step=0.1 required")).join("")}</div>
- <label>Английский голос${select("voice", voices(), cfg.voice)}</label>
+ <small>В «Повтори на слух» используется голос, созданный ИИ. При ошибке браузер может предложить запись ответа для платного распознавания OpenAI в спринте и Speaking.</small><label>Английский голос${select("voice", voices(), cfg.voice)}</label>
  ${input("rate", "Скорость озвучивания", cfg.rate, "number", "step=0.1 min=0.5 max=2 required")}<button class="primary">Сохранить</button></div>
  <div class="panel stack"><h2>Google Sheets</h2>
  ${input("sheet", "Ссылка на таблицу", cfg.sheet, "url")}${/^https:\/\/docs\.google\.com\/spreadsheets\//.test(cfg.sheet) ? '<a target="_blank" rel="noopener" href="' + esc(cfg.sheet) + '">Открыть таблицу</a>' : ""}

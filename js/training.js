@@ -1,3 +1,4 @@
+import { listenEnglish, stopMic, useCloud } from "./mic.js";
 import {
   names,
   day,
@@ -22,20 +23,21 @@ let hooks,
   stats,
   total,
   start,
-  recognizer,
+  extra,
   timer,
-  manual = false,
   locked = false,
   firstKey;
 export let running = false;
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 function stop() {
-  if (recognizer) {
-    const prev = recognizer;
-    recognizer = null;
-    prev.abort();
-  }
+  stopMic();
   clearTimeout(timer);
+}
+function shuffle(rows) {
+  for (let i = rows.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+  }
+  return rows;
 }
 export function leave() {
   stop();
@@ -60,15 +62,14 @@ function begin() {
     fast || examples
       ? all.flatMap((r) => (fast ? cards(r).slice(0, 1) : cards(r).slice(1)))
       : all;
-  if (order === "due")
-    all = all.filter((c) =>
+  extra = false;
+  if (order === "due") {
+    const planned = all.filter((c) =>
       fast || examples ? !c.next || c.next <= day() : due(c),
     );
-  if (order === "random")
-    for (let i = all.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [all[i], all[j]] = [all[j], all[i]];
-    }
+    extra = !planned.length && all.length > 0;
+    all = extra ? shuffle(all) : planned;
+  } else if (order === "random") shuffle(all);
   const count = $("[name=count]").valueAsNumber;
   if (!$("[name=count]").reportValidity() || !count) return;
   queue = all.slice(0, count);
@@ -77,17 +78,22 @@ function begin() {
   launch();
 }
 export function scheduled(step) {
-  const rows = materials();
-  if (step < 2)
-    return rows
-      .filter((r) => r.type === ["Grammar", "Expressions"][step] && due(r))
-      .map((r) => ({ id: r.id }));
-  return rows
-    .flatMap((r) => (step === 2 ? cards(r).slice(1) : cards(r).slice(0, 1)))
-    .filter((c) => !c.next || c.next <= day())
-    .map(({ id, parent }) => ({ id, parent }));
+  const pool =
+    step < 2
+      ? materials().filter((r) => r.type === ["Grammar", "Expressions"][step])
+      : materials().flatMap((r) =>
+          step === 2 ? cards(r).slice(1) : cards(r).slice(0, 1),
+        );
+  const planned = pool.filter((c) =>
+    step < 2 ? due(c) : !c.next || c.next <= day(),
+  );
+  const fallback = !planned.length;
+  return (fallback ? shuffle(pool).slice(0, cfg.count) : planned).map(
+    ({ id, parent }) => ({ id, parent, extra: fallback }),
+  );
 }
 export function resumeCards(step, items, callbacks) {
+  extra = !!items[0]?.extra;
   fast = step === 3;
   examples = step === 2;
   hooks = callbacks;
@@ -97,7 +103,7 @@ export function resumeCards(step, items, callbacks) {
 }
 function launch() {
   running = true;
-  manual = false;
+
   stats = { correct: 0, errors: 0, hard: 0, times: [], levels: new Map() };
   next();
 }
@@ -114,67 +120,61 @@ function next() {
   }
   if (fast || examples) item = cards(record).find((c) => c.id === item.id);
   page.innerHTML = `<div class="narrow"><div class="row">${hooks?.label ? hooks.label + " ·" : ""} ${num(queue.length + 1)}${hooks ? btn("go", "Пауза", "link", "home") : btn("finish", "Завершить", "link")}</div><progress max="${total}" value="${total - queue.length - 1}"></progress>
- <div class="panel practice"><small>${fast || examples ? "Переведите на английский" : "Вспомните правило или значение"} · Уровень ${fast || examples ? item.level : record.review_level}</small>
- <h1>${esc(fast || examples ? item.ru : title(record))}</h1><div id="answer">${fast ? `<div class="stack"><div class="row"><input id="typed" lang="en" autocomplete="off" placeholder="Ваш ответ">${btn("listen", icon("mic"), "round")}</div><small id="voice"></small>${btn("submit", "Проверить", "primary")}<div class="row">${btn("skip", "Не знаю")}${hooks ? "" : btn("accept", "Засчитать ответ")}</div></div>` : btn("reveal", "Показать ответ", "primary")}</div></div></div>`;
+ <div class="panel practice">
+ <h1>${esc(fast || examples ? item.ru : record.translation_ru || title(record))}</h1><div id="answer">${fast ? `<div class="micbox">${btn("listen", icon("mic"), "round")}<small id="voice" role="status"></small><div id="rescue"></div></div>` : btn("reveal", "Показать", "primary")}</div></div>
+ ${fast ? `<details id="manual"><summary>Другой способ ответа</summary><div class="row"><input id="typed" lang="en" autocomplete="off" placeholder="Ваш ответ">${btn("submit", "Проверить", "primary")}</div><div class="wrap">${btn("skip", "Не знаю")}${hooks ? "" : btn("accept", "Засчитать ответ")}</div></details>` : ""}</div>`;
   start = performance.now();
   firstKey = null;
   if (fast) {
+    $("#manual").ontoggle = () => {
+      if ($("#manual")?.open && !locked) {
+        stop();
+        $("[data-a=listen]").classList.remove("live");
+        $("#voice").textContent = "";
+      }
+    };
     $("#typed").oninput = () => {
       firstKey ??= performance.now();
       stop();
-      manual = true;
+
       $("#voice").textContent = "Ручной ввод";
     };
     $("#typed").onkeydown = (e) => {
-      if (e.key === "Enter") $("#answer [data-a=submit]").click();
+      if (e.key === "Enter") $("#manual [data-a=submit]").click();
     };
-    if (!manual) listen();
-    else $("#voice").textContent = "Нажмите микрофон для голосового ответа";
+    listen();
   }
 }
 function listen() {
+  if (locked || !running) return;
   stop();
-  manual = false;
-  const note = $("#voice");
-  if (!Recognition) {
-    note.textContent = "Браузер не поддерживает распознавание. Введите ответ.";
-    return;
-  }
-  let onset;
-  try {
-    const rec = (recognizer = new Recognition());
-    rec.lang = "en-US";
-    rec.interimResults = false;
-    note.textContent = "Подключаем микрофон…";
-    rec.onstart = () => {
-      if (recognizer === rec) {
-        start = performance.now();
-        note.textContent = "● Слушаю…";
-      }
-    };
-    rec.onspeechstart = () => {
-      onset ??= performance.now();
-    };
-    rec.onresult = (e) => {
-      if (recognizer !== rec) return;
-      const text = e.results[0][0].transcript;
-      $("#typed").value = text;
-      answer(text, onset == null ? null : (onset - start) / 1000).catch((e) =>
-        toast(e.message),
-      );
-    };
-    rec.onerror = rec.onend = () => {
-      if (recognizer === rec) {
-        recognizer = null;
-        note.textContent = "Нажмите микрофон или введите ответ";
-        manual = true;
-      }
-    };
-    rec.start();
-  } catch {
-    note.textContent = "Микрофон недоступен. Введите ответ.";
-    manual = true;
-  }
+  $("#manual").open = false;
+  const note = $("#voice"),
+    button = $("[data-a=listen]");
+  button.setAttribute("aria-label", "Микрофон");
+  const progress = (text) => (note.textContent = text);
+  progress("Подключение…");
+  $("#rescue").innerHTML = "";
+  listenEnglish({
+    progress,
+    ready: () => {
+      button.classList.add("live");
+      progress("");
+      start = performance.now();
+    },
+    partial: progress,
+    error: (message) => {
+      button.classList.remove("live");
+      progress(message);
+      if (cfg.url)
+        $("#rescue").innerHTML = btn(
+          "cloudSprint",
+          "Распознать аудио через OpenAI",
+          "link",
+        );
+    },
+    result: (text, time) => answer(text, time).catch((e) => toast(e.message)),
+  });
 }
 function exampleGrade(grade) {
   const progress = JSON.parse(record.sprint_progress_json);
@@ -196,6 +196,13 @@ function exampleGrade(grade) {
   return { ...record, sprint_progress_json: JSON.stringify(progress) };
 }
 function checkpoint(row, future) {
+  if (extra)
+    return hooks
+      ? hooks.save(
+          null,
+          future.map(({ id, parent }) => ({ id, parent, extra: true })),
+        )
+      : Promise.resolve();
   return hooks
     ? hooks.save(
         row,
@@ -217,7 +224,13 @@ async function grade(v) {
   if (!running) return;
   stats.levels.set(
     item.id,
-    examples ? cards(r).find((c) => c.id === item.id).level : r.review_level,
+    extra
+      ? examples
+        ? item.level
+        : record.review_level
+      : examples
+        ? cards(r).find((c) => c.id === item.id).level
+        : r.review_level,
   );
   if (n < 0) {
     stats.errors++;
@@ -254,15 +267,23 @@ async function answer(text, time, result) {
   lastTime = time;
   if (!running || item.id !== id) return;
   if (gap) queue.splice(gap, 0, item);
-  stats.levels.set(id, JSON.parse(row.sprint_progress_json)[id].level);
+  stats.levels.set(
+    id,
+    extra ? item.level : JSON.parse(row.sprint_progress_json)[id].level,
+  );
   if (correct) stats.correct++;
   else stats.errors++;
   if (time != null && result !== "skip") stats.times.push(time);
+  $("#manual")?.remove();
+  if (correct) {
+    $(".practice").classList.add("success");
+    timer = setTimeout(next, 250);
+    return;
+  }
   $(".practice").classList.remove("failure");
   $(".practice").classList.add(correct ? "success" : "failure");
   $("#answer").innerHTML =
     `<h3>${correct ? "Верно!" : result === "skip" ? "Запомните ответ" : "Попробуем ещё раз"}</h3>${result === "bad" ? "<p>Ваш ответ · " + diff(text, item.en) + "</p>" : ""}<div class="example">${sound(item.en)}<b>${esc(item.en)}</b>${result === "bad" ? "<small>" + diff(item.en, text) + "</small>" : ""}</div><p>${gap ? "Вернётся в очередь" : "На сегодня готово"}</p>${correct ? "" : '<div class="wrap">' + btn("next", "Дальше", "primary") + (result === "bad" && !hooks ? btn("override", "Засчитать ответ") : "") + "</div>"}`;
-  if (correct) timer = setTimeout(next, 950);
 }
 function finish() {
   if (!running) return;
@@ -283,6 +304,10 @@ function override() {
   return answer("", lastTime, "ok");
 }
 export const training = {
+  cloudSprint: () => {
+    useCloud();
+    listen();
+  },
   override,
   begin,
   listen,
@@ -293,7 +318,12 @@ export const training = {
     ($("#answer").innerHTML =
       (examples
         ? sound(item.en) + "<p>" + esc(item.en) + "</p>"
-        : content(record)) +
+        : (record.expression_en
+            ? sound(record.expression_en) +
+              "<h2>" +
+              esc(record.expression_en) +
+              "</h2>"
+            : "") + content(record)) +
       '<div class="grades">' +
       btn("grade", "Не помню", "danger", "-1") +
       btn("grade", "С трудом", "", "0") +

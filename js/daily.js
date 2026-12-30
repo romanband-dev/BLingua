@@ -1,3 +1,4 @@
+import { stopMic, listenEnglish, finishMic, useCloud } from "./mic.js";
 import { playNeural, stopLine, playSystem } from "./audio.js";
 import { day, create, T, D, G, normalize } from "./model.js";
 import { cfg, state, find, saveBatch, materials, api, busy } from "./store.js";
@@ -38,16 +39,8 @@ export function dashboard() {
 let run,
   revision,
   solo = false,
-  rec,
   draftTimer,
   working = false;
-function stopMic() {
-  if (rec) {
-    const previous = rec;
-    rec = null;
-    previous.abort();
-  }
-}
 export function exitDaily() {
   stopMic();
   stopLine();
@@ -184,7 +177,7 @@ async function draw() {
       label: run.step + 1 + "/9 · " + names[run.step],
       save: (row, queue) => {
         run.queue = queue;
-        return persist([row]);
+        return persist(row ? [row] : []);
       },
       done: () => advance().catch((e) => toast(e.message)),
     });
@@ -214,47 +207,65 @@ function bindDraft() {
 }
 function dictate() {
   stopLine();
-  stopMic();
-  window.speechSynthesis?.cancel();
-  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Speech) return toast("Используйте диктовку клавиатуры на английском");
-  const mic = (rec = new Speech());
-  mic.lang = "en-US";
-  mic.continuous = run.step === 8;
-  const prefix = run.step === 4 ? "" : $("#draft").value.trim();
-  mic.onstart = () => {
-    if (rec === mic) $("#micState").textContent = "Слушаю…";
-  };
-  mic.onresult = (e) => {
-    if (rec !== mic) return;
-    const box = $("#draft");
-    box.value = [prefix, ...Array.from(e.results, (x) => x[0].transcript)]
-      .join(" ")
-      .trim();
+  const note = $("#micState"),
+    box = $("#draft"),
+    prefix = box.value.trim();
+  const submit = $("[data-a=speechCheck]");
+  submit.disabled = true;
+  const progress = (text) => (note.textContent = text);
+  function update(text) {
+    box.value = [prefix, text].join(" ").trim();
     box.dispatchEvent(new Event("input"));
-  };
-  mic.onerror = () => {
-    if (rec === mic)
-      toast("Проверьте микрофон или используйте диктовку клавиатуры");
-  };
-  mic.onend = () => {
-    if (rec === mic) {
-      rec = null;
-      $("#micState").textContent = "Запись завершена";
-    }
-  };
-  mic.start();
+  }
+  progress("Подключение…");
+  listenEnglish({
+    long: true,
+    progress,
+    ready: () => progress("Слушаю…"),
+    partial: update,
+    result: update,
+    end: () => {
+      submit.disabled = false;
+      progress("Запись завершена");
+    },
+    error: (message) => {
+      submit.disabled = false;
+      note.innerHTML =
+        esc(message) +
+        (cfg.url
+          ? btn("cloudSpeak", "Распознать аудио через OpenAI", "link")
+          : "");
+    },
+  });
 }
+const triangle =
+  '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></svg>';
 function sentence() {
   const audio = run.step === 4;
-  const play = btn(
-    "playLine",
-    icon("sound") + " Прослушать · " + run.plays + "/3",
-  );
-  frame(`<small>Предложение ${run.i + 1} / 5</small>${audio ? play + '<small id="speaker">Голос создан ИИ · ' + (run.i === 4 ? "Британский" : "Американский") + " английский</small>" : "<h2>" + esc(run.pack.translate[run.i].ru) + "</h2>"}
- ${run.mistake ? '<div class="correction">Попробуйте ещё раз<p>' + esc(run.mistake) + "</p></div>" : ""}
- ${draft(audio ? "Повторите по памяти" : "Напишите по-английски", audio)}${primary("checkLine", "Проверить")}`);
-  if (audio) $("[data-a=playLine]").disabled = run.plays >= 3;
+  const mistake = run.mistake
+    ? '<div class="correction">' + esc(run.mistake) + "</div>"
+    : "";
+  if (audio) {
+    frame(
+      `<small>${run.i + 1} / 5</small><button type="button" aria-label="Прослушать" class="playCircle" data-a="playLine" ${run.plays >= 3 ? "disabled" : ""}>${triangle}</button><small id="plays">${run.plays} / 3</small>`,
+    );
+    const card = $("#journey .exercise");
+    card.classList.add("ear");
+    card.insertAdjacentHTML(
+      "afterend",
+      `${mistake}<div class="row listenInput"><textarea rows="1" id="draft" aria-label="Ответ" placeholder="Напишите, что услышали" lang="en" autocorrect="off" spellcheck="false">${esc(run.draft)}</textarea>${primary("checkLine", icon("check"))}</div>`,
+    );
+    $("[data-a=checkLine]").setAttribute("aria-label", "Проверить");
+    $("#draft").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        $("[data-a=checkLine]").click();
+      }
+    };
+  } else
+    frame(
+      `<small>Предложение ${run.i + 1} / 5</small><h2>${esc(run.pack.translate[run.i].ru)}</h2>${mistake}${draft("Напишите по-английски")}${primary("checkLine", "Проверить")}`,
+    );
   bindDraft();
 }
 window.addEventListener("audio-upload-error", () =>
@@ -266,23 +277,17 @@ async function playLine() {
   stopLine();
   window.speechSynthesis?.cancel();
   const button = $("[data-a=playLine]"),
-    label = $("#speaker"),
+    label = $("#plays"),
     current = run;
   const active = () => run === current && button.isConnected;
   const text = run.pack.listen[run.i];
-  const dictation = $("[data-a=dictate]");
-  dictation.disabled = true;
-  button.textContent = "Загрузка звука…";
+  button.textContent = "…";
   try {
     try {
       if (!(await playNeural(text, run.i, active))) return;
-      label.textContent =
-        "Голос создан ИИ · " +
-        (run.i === 4 ? "Британский" : "Американский") +
-        " английский";
     } catch (e) {
       if (!active()) return;
-      label.textContent = "Системный голос · " + e.message;
+      toast("Системный голос · " + e.message);
       await playSystem(text);
     }
     if (!active()) return;
@@ -290,8 +295,8 @@ async function playLine() {
     await persist();
   } finally {
     if (active()) {
-      dictation.disabled = false;
-      button.innerHTML = icon("sound") + " Прослушать · " + run.plays + "/3";
+      button.innerHTML = triangle;
+      label.textContent = run.plays + " / 3";
       button.disabled = run.plays >= 3;
     }
   }
@@ -313,7 +318,7 @@ async function checkLine() {
   if (!variants.some((s) => normalize(s) === answer)) {
     run.mistake =
       audio && run.plays < 3
-        ? "Распознано с отличиями. Повторите фразу."
+        ? "Есть отличия. Попробуйте ещё раз."
         : variants[0];
     if (!audio) run.draft = "";
     await persist();
@@ -509,7 +514,11 @@ export const dailyActions = {
   backHome: () => document.querySelector("nav [data-v=home]").click(),
   refreshTopics: speaking,
   dictate,
-  stopSpeech: () => rec?.stop(),
+  stopSpeech: finishMic,
+  cloudSpeak: () => {
+    useCloud();
+    dictate();
+  },
   ...Object.fromEntries(
     Object.entries(operations).map(([key, fn]) => [
       key,

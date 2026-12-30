@@ -805,3 +805,100 @@ tbody tr:hover td {
     font-size: 14px;
   }
 }
+.status.pending i {
+  background: #daa343;
+}
+.status.warn i {
+  background: #db5c52;
+}
+@media (max-width: 920px) {
+  .status {
+    min-height: 40px;
+    min-width: 40px;
+    white-space: nowrap;
+  }
+  .status:not(.warn) span {
+    display: none;
+  }
+  .status i {
+    width: 10px;
+    height: 10px;
+  }
+}
+.practice {
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+.practice #answer {
+  width: 100%;
+}
+.micbox {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.micbox .live {
+  background: var(--mint);
+  color: var(--teal);
+  box-shadow: 0 0 0 5px var(--mint);
+}
+#manual {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#manual summary {
+  text-align: center;
+}
+#manual .row {
+  color: var(--ink);
+}
+.exercise.ear {
+  position: relative;
+  min-height: 188px;
+  display: grid;
+  place-items: center;
+}
+.ear small {
+  position: absolute;
+  top: 13px;
+  left: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.ear #plays {
+  left: auto;
+  right: 17px;
+}
+.playCircle {
+  background: var(--accent);
+  color: var(--paper);
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  padding: 0;
+}
+.listenInput #draft {
+  min-height: 46px;
+  height: 46px;
+  max-height: 96px;
+  resize: vertical;
+  line-height: 22px;
+  padding: 11px;
+}
+.listenInput button {
+  height: 44px;
+  padding: 12px;
+}
+.practice [data-a="reveal"] {
+  margin: auto;
+}
+#answer .grades {
+  width: 100%;
+}
+#answer .micbox small:empty,
+#answer #rescue:empty {
+  display: none;
+}

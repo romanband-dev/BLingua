@@ -81,7 +81,14 @@ function status() {
               : Object.keys(state.pending).length
                 ? "В очереди"
                 : "Синхронизировано";
-  $(".status").innerHTML = "<i></i>" + label;
+  const statusButton = $(".status");
+  statusButton.title = label;
+  statusButton.setAttribute("aria-label", label);
+  statusButton.innerHTML = "<i></i><span>" + label + "</span>";
+  statusButton.classList.toggle(
+    "pending",
+    busy || !!Object.keys(state.pending).length,
+  );
   $(".status").classList.toggle(
     "warn",
     !!error || !navigator.onLine || !!Object.keys(state.conflicts).length,

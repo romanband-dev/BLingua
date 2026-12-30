@@ -1,5 +1,5 @@
 const prefix = "lingua-" + self.registration.scope + "-",
-  version = prefix + "5";
+  version = prefix + "6";
 const assets = [
   "./",
   "index.html",
@@ -8,6 +8,7 @@ const assets = [
   "css/layout.css",
   "vendor/purify.min.js",
   ...[
+    "mic",
     "audio",
     "daily",
     "app",
