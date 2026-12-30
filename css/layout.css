@@ -908,9 +908,24 @@ tbody tr:hover td {
   gap: 12px;
 }
 .shelf.panel {
-  padding: 0 14px;
+  --shelf-bg: var(--tint);
+  --shelf-color: var(--accent);
+  overflow: hidden;
+  padding: 0;
   border-radius: 16px;
   min-width: 0;
+}
+.shelf[data-kind="Expressions"] {
+  --shelf-bg: var(--mint);
+  --shelf-color: var(--teal);
+}
+.shelf[data-kind="Topics"] {
+  --shelf-bg: #ffeddd;
+  --shelf-color: #b45012;
+}
+body[data-theme="dark"] .shelf[data-kind="Topics"] {
+  --shelf-bg: #503329;
+  --shelf-color: #ffb67e;
 }
 .shelf button {
   width: 100%;
@@ -921,15 +936,21 @@ tbody tr:hover td {
   text-align: left;
 }
 .shelf .shelfTitle {
+  padding: 10px 14px;
+  background: var(--shelf-bg);
   border-bottom: 1px solid var(--line);
   color: var(--ink);
 }
+.shelfTitle small {
+  color: inherit;
+}
 .shelfTitle svg {
   margin-left: auto;
-  color: var(--accent);
+  color: var(--shelf-color);
   width: 18px;
 }
 .shelfScroll {
+  padding: 0 14px;
   max-height: 218px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -943,7 +964,23 @@ tbody tr:hover td {
 .shelfItem + button {
   border-top: 1px solid var(--line);
 }
+.shelfIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--shelf-bg);
+  color: var(--shelf-color);
+}
+.shelfIcon svg {
+  width: 17px;
+  height: 17px;
+}
 .shelfItem span {
+  flex: 1;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 .shelfItem small {
@@ -957,7 +994,7 @@ tbody tr:hover td {
   flex-shrink: 0;
 }
 .shelf button:hover {
-  color: var(--accent);
+  color: var(--shelf-color);
 }
 .trainOne {
   margin-bottom: 16px;

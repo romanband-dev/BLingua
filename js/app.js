@@ -71,13 +71,13 @@ function shelf(type) {
     .map((r) =>
       btn(
         "view",
-        `<span>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></span>${type === T ? "" : "<small>Ур. " + r.review_level + "</small>"}`,
+        `<i class="shelfIcon" aria-hidden="true">${icon(type === T ? "mic" : type)}</i><span>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></span>${type === T ? "" : "<small>Ур. " + r.review_level + "</small>"}`,
         "shelfItem",
         r.id,
       ),
     )
     .join("");
-  return `<section class="panel shelf">${heading}<div class="shelfScroll">${items || btn(type === T ? "manual" : "new", "+ Добавить", "link", type)}</div></section>`;
+  return `<section class="panel shelf" data-kind="${type}">${heading}<div class="shelfScroll">${items || btn(type === T ? "manual" : "new", "+ Добавить", "link", type)}</div></section>`;
 }
 function status() {
   const label = error
