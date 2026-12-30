@@ -49,10 +49,19 @@ export const selected = (root) => {
   return list;
 };
 export const sound = (text) => btn("sound", icon("sound"), "round", text);
+function renderLesson(html) {
+  const lesson = document.createElement("template");
+  lesson.innerHTML = clean(html);
+  const rule =
+    lesson.content.querySelector(".rule") ||
+    lesson.content.querySelector(".formula");
+  rule?.classList.add("main-rule");
+  return lesson.innerHTML;
+}
 export const content = (r) =>
   r.question
     ? `<div class="example">${sound(r.answer)}${esc(r.answer)}</div>`
-    : `<div class="lesson">${r.expression_en ? "<h3>" + esc(r.translation_ru) + "</h3>" + "<p>" + esc(r.transcription) + "</p>" + esc(r.meaning_en) : ""}${clean(r.description_html)}</div>${nums.map((i) => `<div class="example">${sound(r["example_" + i + "_en"])}<b>${esc(r["example_" + i + "_en"])}</b><small>${esc(r["example_" + i + "_ru"])}</small></div>`).join("")}`;
+    : `<div class="lesson">${r.expression_en ? "<h3>" + esc(r.translation_ru) + "</h3>" + "<p>" + esc(r.transcription) + "</p>" + esc(r.meaning_en) : ""}${renderLesson(r.description_html)}</div>${nums.map((i) => `<div class="example">${sound(r["example_" + i + "_en"])}<b>${esc(r["example_" + i + "_en"])}</b><small>${esc(r["example_" + i + "_ru"])}</small></div>`).join("")}`;
 const labels = {
   question: "Тема или вопрос",
   answer: "Прямой ответ + причина + деталь или пример",
@@ -199,7 +208,7 @@ function editor(t, r = {}) {
         k === "answer"
           ? `<label>${labels.answer}<textarea name="answer" required>${esc(r.answer)}</textarea></label>`
           : k === "description_html"
-            ? `<label>Описание HTML<textarea name="description_html" required>${esc(r[k])}</textarea></label><div id="preview" class="lesson">${clean(r[k] || "")}</div>`
+            ? `<label>Описание HTML<textarea name="description_html" required>${esc(r[k])}</textarea></label><div id="preview" class="lesson">${renderLesson(r[k] || "")}</div>`
             : input(
                 k,
                 labels[k] ||
@@ -215,7 +224,7 @@ function editor(t, r = {}) {
   );
   if (t !== T)
     $("[name=description_html]").oninput = (e) =>
-      ($("#preview").innerHTML = clean(e.target.value));
+      ($("#preview").innerHTML = renderLesson(e.target.value));
   function preview() {
     if (!$("#edit")) return;
     const data = Object.fromEntries(new FormData($("#edit")));
@@ -290,7 +299,7 @@ export const actions = {
     );
     if (k === "description_html") {
       const x = $("#value");
-      x.oninput = () => ($("#preview").innerHTML = clean(x.value));
+      x.oninput = () => ($("#preview").innerHTML = renderLesson(x.value));
       x.oninput();
     }
   },

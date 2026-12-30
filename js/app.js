@@ -149,7 +149,7 @@ const handlers = {
   go,
   sound: speak,
   close: () => dialog.close(),
-  sync: () => (cfg.url ? sync() : toast("Сначала подключите Google Sheets")),
+
   more: () =>
     modal(
       "Разделы",

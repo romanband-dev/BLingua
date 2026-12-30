@@ -1,5 +1,15 @@
 import { cfg, state, configure, api, sync, resolve, error } from "./store.js";
 import { $, btn, page, select, input, esc, toast } from "./ui.js";
+function report(message) {
+  const note = $("#connection");
+  if (note) note.textContent = message;
+}
+function unsaved() {
+  const f = $("#settings").elements;
+  return (
+    f.url.value.trim() !== cfg.url || f.token.value.trim() !== (cfg.token || "")
+  );
+}
 export function statusInfo() {
   if (!$("#conflicts")) return;
   $("#last").textContent =
@@ -8,7 +18,9 @@ export function statusInfo() {
     " · В очереди " +
     Object.keys(state.pending).length;
   $("#conflicts").innerHTML =
-    esc(error) +
+    (error
+      ? '<p class="danger">Сохранённое подключение · ' + esc(error) + "</p>"
+      : "") +
     Object.entries(state.conflicts)
       .map(
         ([id, c]) =>
@@ -50,13 +62,22 @@ export function settings() {
  ${input("sheet", "Ссылка на таблицу", cfg.sheet, "url")}${/^https:\/\/docs\.google\.com\/spreadsheets\//.test(cfg.sheet) ? '<a target="_blank" rel="noopener" href="' + esc(cfg.sheet) + '">Открыть таблицу</a>' : ""}
  ${input("url", "URL Apps Script · оставьте пустым для демо", cfg.url, "url")}
  ${input("token", "Токен владельца · минимум 32 символа", cfg.token, "password", "autocomplete=off")}
- <small id="last"></small><div id="conflicts"></div><div class="wrap"><button class="primary">Сохранить</button>${btn("check", "Проверить Sheets")}${btn("sync", "Синхронизировать")}</div></div>
+ <small id="last"></small><div id="connection" role="status"></div><div id="conflicts"></div><div class="wrap"><button class="primary">Сохранить</button>${btn("check", "Проверить Sheets")}${btn("sync", "Синхронизировать")}</div></div>
  <div class="panel stack"><h2>Генерация с AI</h2><label>Провайдер${select("provider", { OpenAI: "OpenAI", OpenRouter: "OpenRouter" }, cfg.provider)}</label>
  ${input("model", "Модель", cfg.model || "gpt-5.4-mini")}
  ${input("key", "Новый ключ · пустое поле сохранит текущий", "", "password", "autocomplete=new-password")}
  <small>Ключ отправляется только в сохранённый Apps Script и хранится в Script Properties. При смене провайдера задайте новый ключ.</small>
  ${btn("aiSettings", "Обновить AI на сервере", "primary")}${btn("testAI", "Проверить AI")}</div><div class="panel stack"><h2>Промпты</h2><small>Формат JSON и обязательные поля задаёт сервер.</small>${btn("prompts", "Загрузить с сервера")}<div id="prompts" class="stack"></div></div></form>`;
   statusInfo();
+  const form = $("#settings");
+  for (const field of [form.elements.url, form.elements.token])
+    field.oninput = () =>
+      report(
+        unsaved()
+          ? "Подключение изменено. Нажмите «Проверить Sheets», затем «Сохранить»."
+          : "",
+      );
+
   if (window.speechSynthesis)
     speechSynthesis.onvoiceschanged = () => {
       const v = $("[name=voice]");
@@ -77,13 +98,14 @@ export function settings() {
         next.fast >= next.slow
       )
         throw Error("Проверьте 10 интервалов и порядок порогов");
-      if (next.url !== cfg.url && next.url) await api("check", {}, next);
+      if (unsaved() && next.url) await api("check", {}, next);
       await configure(next);
       document.body.dataset.theme = cfg.theme;
       settings();
       sync();
       toast("Настройки сохранены");
     } catch (e) {
+      report("Настройки не сохранены. " + e.message);
       toast(e.message);
     }
   };
@@ -121,12 +143,32 @@ export const preferences = {
   remote: (id) => resolve(id, false),
   check: async () => {
     const f = $("#settings").elements;
-    await api(
-      "check",
-      {},
-      { url: f.url.value.trim(), token: f.token.value.trim() },
-    );
-    toast("Таблица доступна");
+    report("Проверяем введённый адрес…");
+    try {
+      const result = await api(
+        "check",
+        {},
+        { url: f.url.value.trim(), token: f.token.value.trim() },
+      );
+      report(
+        "Таблица доступна · записей " +
+          (result.count ?? result.rows.length) +
+          (unsaved()
+            ? ". Нажмите «Сохранить», чтобы использовать это подключение."
+            : ". Адрес совпадает с сохранённым."),
+      );
+    } catch (e) {
+      report("Проверка введённого адреса · " + e.message);
+    }
+  },
+  sync: async () => {
+    if (unsaved())
+      return report(
+        "Сначала сохраните введённый адрес и токен. Синхронизация остановлена.",
+      );
+    if (!cfg.url) return report("Укажите адрес Apps Script и токен.");
+    report("");
+    await sync();
   },
   testAI: async () =>
     toast((await api("testAI")) ? "AI отвечает" : "Проверьте модель"),

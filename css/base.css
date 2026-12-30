@@ -342,9 +342,11 @@ th button {
 .marker {
   color: var(--accent);
 }
-.formula,
-.rule,
-.lesson code {
+.lesson mark {
+  background: transparent;
+  color: var(--accent);
+}
+.lesson .main-rule {
   background: var(--tint);
   padding: 6px;
   border-radius: 8px;

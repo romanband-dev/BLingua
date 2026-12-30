@@ -88,7 +88,9 @@ await load();
 export async function configure(next) {
   if (busy) throw Error("Дождитесь синхронизации");
   if (next.url !== cfg.url && Object.keys(state.pending).length)
-    throw Error("Сначала синхронизируйте изменения");
+    throw Error(
+      "В очереди есть изменения для прежнего адреса. Сначала синхронизируйте их через прежний /exec. Новый адрес не сохранён.",
+    );
   await io("config", next);
   cfg = next;
   error = "";
@@ -109,19 +111,54 @@ export async function api(
     !token
   )
     throw Error("Укажите адрес /exec и токен");
-  const res = await fetch(config.url, {
-    method: "POST",
-    credentials: "omit",
-    redirect: "follow",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, token, ...payload }),
-    signal: AbortSignal.timeout(
-      ["daily", "writing", "speaking"].includes(action) ? 180000 : 45000,
-    ),
-  });
-  if (!res.ok) throw Error("HTTP " + res.status);
-  const json = await res.json();
-  if (!json.ok) throw Error(json.error || "Ошибка API");
+  let res;
+  try {
+    res = await fetch(config.url, {
+      method: "POST",
+      credentials: "omit",
+      redirect: "follow",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, token, ...payload }),
+      signal: AbortSignal.timeout(
+        ["daily", "writing", "speaking"].includes(action) ? 180000 : 45000,
+      ),
+    });
+  } catch (e) {
+    if (e.name === "TimeoutError")
+      throw Error("Сервер не ответил вовремя. Повторите запрос.");
+    if (!navigator.onLine)
+      throw Error("Нет сети. Изменения остаются на устройстве.");
+    throw Error(
+      "Не удалось связаться с Apps Script. Откройте /exec в приватном окне и проверьте доступ без входа в Google. " +
+        e.message,
+    );
+  }
+  if (!res.ok) throw Error("Apps Script · HTTP " + res.status);
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw Error(
+      "Вместо ответа API получена страница или некорректный JSON. Проверьте адрес /exec и доступ «Все» в развёртывании.",
+    );
+  }
+  if (!json.ok)
+    throw Object.assign(Error(json.error || "Ошибка API"), { code: json.code });
+  if (action === "check" && Number.isInteger(json.data?.count))
+    return json.data;
+  if (action === "check" || action === "sync") {
+    if (!Array.isArray(json.data?.rows) || !Array.isArray(json.data?.conflicts))
+      throw Error(
+        "Проверьте версию Apps Script. Формат ответа не поддерживается.",
+      );
+    for (const row of json.data.rows) {
+      try {
+        validate(row);
+      } catch (e) {
+        throw Error("Лист " + row.type + " · ID " + row.id + " · " + e.message);
+      }
+    }
+  }
   return json.data;
 }
 export const find = (id) => state.rows.find((r) => r.id === id);
@@ -192,11 +229,30 @@ export async function resolve(id, useLocal) {
 }
 export const materials = () =>
   state.rows.filter((r) => ["Grammar", "Expressions"].includes(r.type));
+async function exchange(batch) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await api("sync", { batch });
+    } catch (e) {
+      if (
+        attempt >= 2 ||
+        !(
+          e.code === "BUSY" ||
+          /таймаут блокировки|lock timeout/i.test(e.message)
+        )
+      )
+        throw e;
+      await new Promise((resolve) =>
+        setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 700),
+      );
+    }
+  }
+}
 let again = false;
 export async function sync() {
   if (blocked || !cfg.url) return;
   if (busy) {
-    again = true;
+    if (Object.keys(state.pending).length) again = true;
     return;
   }
   busy = true;
@@ -206,8 +262,8 @@ export async function sync() {
     (p) => !state.conflicts[p.id],
   );
   try {
-    const { rows, conflicts } = await api("sync", { batch });
-    const remote = new Map(rows.map((r) => [r.id, validate(r)]));
+    const { rows, conflicts } = await exchange(batch);
+    const remote = new Map(rows.map((r) => [r.id, r]));
     if (remote.size !== rows.length) throw Error("Повторяющиеся ID в таблице");
     for (const p of batch) {
       const live = state.pending[p.id];
