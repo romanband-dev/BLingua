@@ -1,0 +1,535 @@
+import { playNeural, stopLine, playSystem } from "./audio.js";
+import { day, create, T, D, G, normalize } from "./model.js";
+import { cfg, state, find, saveBatch, materials, api, busy } from "./store.js";
+import { $, page, btn, esc, toast, modal, dialog, icon } from "./ui.js";
+import { setup, resumeCards, scheduled } from "./training.js";
+
+const names = [
+  "Грамматика",
+  "Выражения",
+  "Примеры",
+  "Спринт",
+  "Повтори на слух",
+  "Перевод",
+  "Reading",
+  "Writing",
+  "Speaking",
+];
+const sessionId = () => "daily-" + day();
+const session = () => JSON.parse(find(sessionId())?.session || "null");
+const primary = (action, label) => btn(action, label, "primary");
+function streak() {
+  let count = 0,
+    offset = session()?.step === 9 ? 0 : -1;
+  while (
+    JSON.parse(find("daily-" + day(offset--))?.session || "null")?.step === 9
+  )
+    count++;
+  return count;
+}
+export function dashboard() {
+  const today = session(),
+    step = today?.step || 0;
+  return `<div class="panel dayplan"><div class="row"><h2>Тренировка дня</h2><b>Серия · ${streak()} дн.</b></div>
+ <progress value="${step}" max="9"></progress>
+ <small>${step === 9 ? "Все 9 этапов завершены" : `Этап ${step + 1} из 9 · ${names[step]}`}</small>
+ <div class="wrap">${step < 9 ? primary("daily", today ? "Продолжить" : "Начать тренировку") : ""}${btn("modes", "Отдельные режимы")}${btn("topics", "Топики")}</div></div>`;
+}
+let run,
+  revision,
+  solo = false,
+  rec,
+  draftTimer,
+  working = false;
+function stopMic() {
+  if (rec) {
+    const previous = rec;
+    rec = null;
+    previous.abort();
+  }
+}
+export function exitDaily() {
+  stopMic();
+  stopLine();
+  if (run) window.speechSynthesis?.cancel();
+  clearTimeout(draftTimer);
+  if (run?.dirty && !solo) persist().catch((e) => toast(e.message));
+  run = null;
+}
+function guard() {
+  if (!run || run.date !== day())
+    throw Error("Наступил новый день. Вернитесь на главную.");
+  if (
+    !solo &&
+    (revision !== find(sessionId())?.updated_at || state.conflicts[sessionId()])
+  )
+    throw Error(
+      "Тренировка изменилась. Проверьте синхронизацию и откройте её заново.",
+    );
+}
+async function persist(extra = [], send = true) {
+  guard();
+  clearTimeout(draftTimer);
+  delete run.dirty;
+  if (!solo) {
+    const row = find(sessionId()) || create(D, { id: sessionId() });
+    extra.push({ ...row, session: JSON.stringify(run) });
+  }
+  if (!extra.length) return;
+  const saving = saveBatch(extra, send);
+  revision = find(sessionId())?.updated_at;
+  await saving;
+}
+function frame(html) {
+  page.innerHTML = `<section id="journey" class="narrow stack"><div class="row"><b>${solo ? "Практика" : run.step + 1 + " / 9"} · ${names[run.step] || "Готово"}</b>${btn("go", solo ? "Выйти" : "На главную", "link", "home")}</div><div class="panel stack exercise">${html}</div></section>`;
+  scrollTo(0, 0);
+}
+function topics() {
+  return state.rows
+    .filter((r) => r.type === T)
+    .sort((a, b) => a.last_used.localeCompare(b.last_used));
+}
+function done() {
+  frame(
+    `<h2>${solo ? "Практика завершена" : "Тренировка завершена"}</h2>${solo ? "" : "Серия · " + streak() + " дн."}${primary("backHome", "На главную")}`,
+  );
+}
+async function start(step) {
+  dialog.close();
+  solo = step !== undefined;
+  const index = Number(step || 0);
+  if (solo && index < 4) {
+    document.querySelector(".title h1").textContent = names[index];
+    setup(["Grammar", "Expressions", "examples", "sprint"][index]);
+    page.firstElementChild.id = "journey";
+    return;
+  }
+  if (busy) {
+    page.innerHTML = '<div class="panel">Синхронизация…</div>';
+    await new Promise((resolve) => {
+      function wait() {
+        if (!busy) {
+          window.removeEventListener("statuschange", wait);
+          resolve();
+        }
+      }
+      window.addEventListener("statuschange", wait);
+    });
+    if (document.body.dataset.section !== "journey") return;
+  }
+  revision = find(sessionId())?.updated_at;
+  run = (!solo && session()) || { date: day(), step: index, i: 0, plays: 0 };
+  if (!run.pack && index !== 8 && run.step !== 9) {
+    frame(
+      "<h2>Готовим задания…</h2><small>Аудирование, перевод, чтение и письмо</small>",
+    );
+    const current = run;
+    try {
+      const rows = materials();
+      const pack =
+        session()?.pack ||
+        (await api("daily", {
+          grammar: rows.filter((r) => r.type === G).map((r) => r.title),
+          expressions: rows
+            .filter((r) => r.type !== G)
+            .map((r) => r.expression_en),
+          date: day(),
+          focus: JSON.parse(find("daily-" + day(-1))?.session || "null")?.second
+            ?.focus,
+        }));
+      if (run !== current) return;
+      run.pack = pack;
+      await persist();
+    } catch (e) {
+      if (run === current)
+        frame(
+          "<p>" +
+            esc(
+              cfg.url
+                ? e.message
+                : "Для заданий дня подключите AI. Повторения и спринт доступны отдельно.",
+            ) +
+            "</p>" +
+            primary("retryDay", "Повторить") +
+            btn("modes", "Отдельные режимы"),
+        );
+      return;
+    }
+  }
+  await draw();
+}
+async function advance() {
+  if (solo) return done();
+  run.step++;
+  run.i = 0;
+  run.plays = 0;
+  delete run.queue;
+  delete run.draft;
+  delete run.mistake;
+  await persist();
+  await draw();
+}
+async function draw() {
+  if (!run) return;
+  guard();
+  if (run.step === 9) return done();
+  if (run.step < 4) {
+    if (!run.queue) {
+      run.queue = scheduled(run.step);
+      if (run.queue.length) await persist();
+    }
+    if (!run.queue.length) return advance();
+    document.querySelector(".title h1").textContent = "Тренировка дня";
+    resumeCards(run.step, run.queue, {
+      label: run.step + 1 + "/9 · " + names[run.step],
+      save: (row, queue) => {
+        run.queue = queue;
+        return persist([row]);
+      },
+      done: () => advance().catch((e) => toast(e.message)),
+    });
+    return;
+  }
+  document.querySelector(".title h1").textContent = solo
+    ? "Практика"
+    : "Тренировка дня";
+  if (run.step <= 5) sentence();
+  if (run.step === 6) reading();
+  if (run.step === 7) writing();
+  if (run.step === 8) speaking();
+}
+function draft(label, voice = false) {
+  return `<label>${label}<textarea id="draft" lang="en" autocorrect="off" spellcheck="false">${esc(run.draft)}</textarea></label>${voice ? '<div class="wrap">' + btn("dictate", icon("mic") + " Произнести") + btn("stopSpeech", "Стоп") + '<small id="micState"></small></div>' : ""}`;
+}
+function bindDraft() {
+  $("#draft").oninput = (e) => {
+    run.draft = e.target.value;
+    run.dirty = true;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(
+      () => persist().catch((e) => toast(e.message)),
+      700,
+    );
+  };
+}
+function dictate() {
+  stopLine();
+  stopMic();
+  window.speechSynthesis?.cancel();
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) return toast("Используйте диктовку клавиатуры на английском");
+  const mic = (rec = new Speech());
+  mic.lang = "en-US";
+  mic.continuous = run.step === 8;
+  const prefix = run.step === 4 ? "" : $("#draft").value.trim();
+  mic.onstart = () => {
+    if (rec === mic) $("#micState").textContent = "Слушаю…";
+  };
+  mic.onresult = (e) => {
+    if (rec !== mic) return;
+    const box = $("#draft");
+    box.value = [prefix, ...Array.from(e.results, (x) => x[0].transcript)]
+      .join(" ")
+      .trim();
+    box.dispatchEvent(new Event("input"));
+  };
+  mic.onerror = () => {
+    if (rec === mic)
+      toast("Проверьте микрофон или используйте диктовку клавиатуры");
+  };
+  mic.onend = () => {
+    if (rec === mic) {
+      rec = null;
+      $("#micState").textContent = "Запись завершена";
+    }
+  };
+  mic.start();
+}
+function sentence() {
+  const audio = run.step === 4;
+  const play = btn(
+    "playLine",
+    icon("sound") + " Прослушать · " + run.plays + "/3",
+  );
+  frame(`<small>Предложение ${run.i + 1} / 5</small>${audio ? play + '<small id="speaker">Голос создан ИИ · ' + (run.i === 4 ? "Британский" : "Американский") + " английский</small>" : "<h2>" + esc(run.pack.translate[run.i].ru) + "</h2>"}
+ ${run.mistake ? '<div class="correction">Попробуйте ещё раз<p>' + esc(run.mistake) + "</p></div>" : ""}
+ ${draft(audio ? "Повторите по памяти" : "Напишите по-английски", audio)}${primary("checkLine", "Проверить")}`);
+  if (audio) $("[data-a=playLine]").disabled = run.plays >= 3;
+  bindDraft();
+}
+window.addEventListener("audio-upload-error", () =>
+  toast("Не удалось сохранить запись на Google Drive"),
+);
+async function playLine() {
+  if (run.plays >= 3) return;
+  stopMic();
+  stopLine();
+  window.speechSynthesis?.cancel();
+  const button = $("[data-a=playLine]"),
+    label = $("#speaker"),
+    current = run;
+  const active = () => run === current && button.isConnected;
+  const text = run.pack.listen[run.i];
+  const dictation = $("[data-a=dictate]");
+  dictation.disabled = true;
+  button.textContent = "Загрузка звука…";
+  try {
+    try {
+      if (!(await playNeural(text, run.i, active))) return;
+      label.textContent =
+        "Голос создан ИИ · " +
+        (run.i === 4 ? "Британский" : "Американский") +
+        " английский";
+    } catch (e) {
+      if (!active()) return;
+      label.textContent = "Системный голос · " + e.message;
+      await playSystem(text);
+    }
+    if (!active()) return;
+    run.plays++;
+    await persist();
+  } finally {
+    if (active()) {
+      dictation.disabled = false;
+      button.innerHTML = icon("sound") + " Прослушать · " + run.plays + "/3";
+      button.disabled = run.plays >= 3;
+    }
+  }
+}
+function textAnswer() {
+  stopLine();
+  stopMic();
+  const text = $("#draft").value.trim();
+  if (!text) throw Error("Сначала ответьте");
+  return text;
+}
+async function checkLine() {
+  const audio = run.step === 4;
+  if (audio && !run.plays) throw Error("Сначала прослушайте фразу");
+  const answer = normalize(textAnswer());
+  const variants = audio
+    ? [run.pack.listen[run.i]]
+    : run.pack.translate[run.i].answers;
+  if (!variants.some((s) => normalize(s) === answer)) {
+    run.mistake =
+      audio && run.plays < 3
+        ? "Распознано с отличиями. Повторите фразу."
+        : variants[0];
+    if (!audio) run.draft = "";
+    await persist();
+    sentence();
+    $("#draft").select();
+    return;
+  }
+  window.speechSynthesis?.cancel();
+  delete run.mistake;
+  run.draft = "";
+  run.plays = 0;
+  run.i++;
+  if (run.i === 5) return advance();
+  await persist();
+  sentence();
+  toast("Верно!");
+}
+function reading() {
+  const { questions, text } = run.pack;
+  run.choices ??= {};
+  frame(
+    `<div class="passage">${esc(text)}</div>` +
+      questions
+        .map((q, i) => {
+          const wrong = run.checked && run.choices[i] !== q.correct;
+          return (
+            (i % 5 === 0
+              ? "<h3>" +
+                (i ? "True / False / Not Given" : "Вопросы по тексту") +
+                "</h3>"
+              : "") +
+            `<fieldset class="${run.checked ? (wrong ? "failure" : "success") : ""}"><legend>${i + 1}. ${esc(q.q)}</legend>${q.options.map((x, n) => `<label><input type="radio" name="${i}" value="${n}" ${run.choices[i] === n ? "checked" : ""} ${run.checked ? "disabled" : ""}>${esc(x)}</label>`).join("")}
+ ${wrong ? `<p><b>${esc(q.options[q.correct])}</b> · ${esc(q.why)}</p>${q.quote ? "<blockquote>" + esc(q.quote) + "</blockquote>" : ""}` : run.checked ? "Верно" : ""}</fieldset>`
+          );
+        })
+        .join("") +
+      primary(
+        run.checked ? "advance" : "markReading",
+        run.checked ? "Дальше" : "Проверить",
+      ),
+  );
+  for (const radio of page.querySelectorAll("input"))
+    radio.onchange = () => {
+      run.choices[radio.name] = +radio.value;
+      persist().catch((e) => toast(e.message));
+    };
+}
+function feedback(result) {
+  return ["feedback", "corrected", "natural", "focus"]
+    .map(
+      (k, i) =>
+        "<div><b>" +
+        [
+          "Разбор",
+          "Исправленная версия",
+          "Естественный вариант",
+          "На следующую тренировку",
+        ][i] +
+        "</b><p>" +
+        esc(result[k]) +
+        "</p></div>",
+    )
+    .join("");
+}
+function writing() {
+  frame(
+    "<h3>" +
+      esc(run.pack.writing) +
+      "</h3><small>Около 10 предложений на английском</small>" +
+      (run.first
+        ? "<details open><summary>Первая версия</summary><p>" +
+          esc(run.original) +
+          "</p>" +
+          feedback(run.first) +
+          "</details>"
+        : "") +
+      (run.second
+        ? feedback(run.second) + primary("advance", "Дальше")
+        : draft(run.first ? "Перепишите текст с исправлениями" : "Ваш текст") +
+          primary(
+            "writeCheck",
+            run.first ? "Сравнить версии" : "Отправить на проверку",
+          )),
+  );
+  if (!run.second) bindDraft();
+}
+async function writeCheck() {
+  const text = textAnswer();
+  if (text === run.original)
+    throw Error("Внесите исправления во вторую версию");
+  const active = run;
+  const result = await api("writing", {
+    task: run.pack.writing,
+    text,
+    original: run.original,
+    previous: run.first,
+  });
+  if (run !== active) return;
+  if (run.first) run.second = result;
+  else {
+    run.original = text;
+    run.first = result;
+    run.draft = "";
+  }
+  await persist();
+  writing();
+}
+function speaking() {
+  if (!run.topics) {
+    const count = topics().length;
+    frame(
+      "<h2>Три вопроса вслух</h2>" +
+        (count < 3
+          ? `<p>Добавьте ещё ${3 - count} топика через «+».</p>${btn("refreshTopics", "Обновить")}`
+          : primary("beginSpeaking", "Начать")),
+    );
+    return;
+  }
+  const q = run.topics[run.i],
+    result = run.verdict;
+  frame(
+    `<small>Вопрос ${run.i + 1} / 3</small><h2>${esc(q.question)}</h2>` +
+      (result
+        ? `<p>${esc(run.draft)}</p><h3>${result.pass ? "Ответ принят" : "Попробуйте ещё раз"}</h3><p>${esc(result.feedback)}</p><b>Конструкции</b><p>${esc(result.patterns)}</p><details><summary>Эталон</summary>${esc(q.answer)}</details>${primary("speechNext", result.pass ? "Дальше" : "Перезаписать")}`
+        : draft("Расшифровка ответа", true) +
+          "<small>Проверьте расшифровку. AI получит только текст.</small>" +
+          primary("speechCheck", "Отправить на проверку")),
+  );
+  if (!result) bindDraft();
+}
+async function speechCheck() {
+  const text = textAnswer(),
+    active = run;
+  const { question, answer } = run.topics[run.i];
+  const result = await api("speaking", { question, answer, text });
+  if (run !== active) return;
+  run.verdict = result;
+  await persist();
+  speaking();
+}
+async function speechNext() {
+  const passed = run.verdict.pass;
+  delete run.verdict;
+  run.draft = "";
+  if (passed) run.i++;
+  if (run.i === 3) return advance();
+  await persist();
+  speaking();
+}
+async function beginSpeaking() {
+  run.topics = topics().slice(0, 3);
+  if (run.topics.length < 3) {
+    delete run.topics;
+    return speaking();
+  }
+  await persist(
+    run.topics.map((r) => ({ ...r, last_used: new Date().toISOString() })),
+  );
+  speaking();
+}
+const operations = {
+  playLine,
+  checkLine,
+  writeCheck,
+  speechCheck,
+  speechNext,
+  beginSpeaking,
+  advance,
+  markReading: async () => {
+    if (Object.keys(run.choices).length !== 10)
+      throw Error("Ответьте на все вопросы");
+    run.checked = true;
+    await persist();
+    reading();
+  },
+};
+export const dailyActions = {
+  modes: () =>
+    modal(
+      "Отдельная практика",
+      '<div class="stack">' +
+        names.map((n, i) => btn("practice", n, "", i)).join("") +
+        "</div>",
+    ),
+  topics: () => {
+    dialog.close();
+    document.querySelector("nav [data-v=data]").click();
+    document.querySelector("[data-a=tab][data-v=Topics]").click();
+  },
+  daily: () => start(),
+  practice: (v) => start(v),
+  retryDay: () => start(solo ? run.step : undefined),
+  backHome: () => document.querySelector("nav [data-v=home]").click(),
+  refreshTopics: speaking,
+  dictate,
+  stopSpeech: () => rec?.stop(),
+  ...Object.fromEntries(
+    Object.entries(operations).map(([key, fn]) => [
+      key,
+      async (_, button) => {
+        if (working) return;
+        guard();
+        working = true;
+        button.disabled = true;
+        const old = button.innerHTML;
+        button.textContent = "Обработка…";
+        try {
+          await fn();
+        } finally {
+          working = false;
+          if (button.isConnected && key !== "playLine") {
+            button.disabled = false;
+            button.innerHTML = old;
+          }
+        }
+      },
+    ]),
+  ),
+};

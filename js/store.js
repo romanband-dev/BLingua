@@ -1,5 +1,21 @@
-import { defaults, validate } from "./model.js";
+import { defaults, validate, create, T } from "./model.js";
 import { demo } from "./demo.js";
+function demoTopics() {
+  return [
+    [
+      "What do you do on weekends?",
+      "I go cycling because it helps me relax. I usually ride by the lake.",
+    ],
+    [
+      "Do you like cooking?",
+      "Yes, I enjoy trying new recipes. Last week I made soup.",
+    ],
+    [
+      "How do you get to work?",
+      "I take the bus because it is cheap. The stop is near my house.",
+    ],
+  ].map(([question, answer]) => create(T, { question, answer }));
+}
 const open = indexedDB.open("lingo", 1);
 open.onupgradeneeded = () => open.result.createObjectStore("kv");
 const db = await new Promise((ok, no) => {
@@ -15,6 +31,9 @@ function io(k, v) {
     tx.onabort = () => no(tx.error);
   });
 }
+export function audioCache(key, value) {
+  return io("speech:" + key, value);
+}
 export let cfg = { ...defaults, ...(await io("config")) },
   state,
   busy = false,
@@ -28,6 +47,13 @@ export async function load() {
     conflicts: {},
     last: "",
   };
+  for (const row of state.rows)
+    if (row.type === "Expressions") row.transcription ??= "";
+  if (!cfg.url && !state.seedTopics) {
+    state.rows.push(...demoTopics());
+    state.seedTopics = true;
+    await persist();
+  }
   if (!state.revision) await persist();
 }
 // A stale tab must never overwrite another tab's offline queue.
@@ -74,6 +100,8 @@ export async function api(
   config = cfg,
   token = config.token,
 ) {
+  if (token && token.length < 32)
+    throw Error("Токен владельца должен содержать минимум 32 символа");
   if (
     !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(
       config.url,
@@ -87,7 +115,9 @@ export async function api(
     redirect: "follow",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action, token, ...payload }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(
+      ["daily", "writing", "speaking"].includes(action) ? 180000 : 45000,
+    ),
   });
   if (!res.ok) throw Error("HTTP " + res.status);
   const json = await res.json();
@@ -99,7 +129,7 @@ function replace(id, row) {
   state.rows = state.rows.filter((r) => r.id !== id);
   if (row) state.rows.push(row);
 }
-export async function save(row, remove = false, send = true) {
+function stage(row, remove) {
   if (blocked) throw Error(error);
   const { id, type } = row,
     old = find(id);
@@ -123,6 +153,18 @@ export async function save(row, remove = false, send = true) {
       op: crypto.randomUUID(),
     };
   replace(id, next);
+}
+export async function save(row, remove = false, send = true) {
+  return saveBatch([row], send, remove);
+}
+export async function saveBatch(rows, send = true, remove = false) {
+  const before = { rows: state.rows, pending: { ...state.pending } };
+  try {
+    for (const r of rows) stage(r, remove);
+  } catch (e) {
+    Object.assign(state, before);
+    throw e;
+  }
   await persist();
   changed();
   if (send) sync();
@@ -148,6 +190,8 @@ export async function resolve(id, useLocal) {
   await persist();
   sync();
 }
+export const materials = () =>
+  state.rows.filter((r) => ["Grammar", "Expressions"].includes(r.type));
 let again = false;
 export async function sync() {
   if (blocked || !cfg.url) return;

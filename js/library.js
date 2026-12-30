@@ -1,5 +1,6 @@
 import {
   G,
+  T,
   E,
   names,
   fields,
@@ -49,8 +50,13 @@ export const selected = (root) => {
 };
 export const sound = (text) => btn("sound", icon("sound"), "round", text);
 export const content = (r) =>
-  `<div class="lesson">${r.expression_en ? "<h3>" + esc(r.translation_ru) + "</h3>" + esc(r.meaning_en) : ""}${clean(r.description_html)}</div>${nums.map((i) => `<div class="example">${sound(r["example_" + i + "_en"])}<b>${esc(r["example_" + i + "_en"])}</b><small>${esc(r["example_" + i + "_ru"])}</small></div>`).join("")}`;
+  r.question
+    ? `<div class="example">${sound(r.answer)}${esc(r.answer)}</div>`
+    : `<div class="lesson">${r.expression_en ? "<h3>" + esc(r.translation_ru) + "</h3>" + "<p>" + esc(r.transcription) + "</p>" + esc(r.meaning_en) : ""}${clean(r.description_html)}</div>${nums.map((i) => `<div class="example">${sound(r["example_" + i + "_en"])}<b>${esc(r["example_" + i + "_en"])}</b><small>${esc(r["example_" + i + "_ru"])}</small></div>`).join("")}`;
 const labels = {
+  question: "Тема или вопрос",
+  answer: "Прямой ответ + причина + деталь или пример",
+  transcription: "Произношение латиницей · baNAAna",
   title: "Название",
   expression_en: "Выражение",
   meaning_en: "Значение на английском",
@@ -73,11 +79,14 @@ export function library(t, isTable) {
   page.innerHTML =
     (table
       ? '<div class="wrap">' +
-        [G, E].map((x) => btn("tab", x, x === t ? "primary" : "", x)).join("") +
+        [G, E, T]
+          .map((x) => btn("tab", x, x === t ? "primary" : "", x))
+          .join("") +
         btn("manual", "+ Строка", "", type) +
         "</div>"
       : "") +
     `<div class="tools"><input id="query" placeholder="Поиск…">${select("level", Object.fromEntries([["all", "Все уровни"], ...Array.from({ length: 11 }, (_, i) => ["l" + i, "Уровень " + i])]), "all")}${filters(rows)}</div><div id="results"></div>`;
+  $("[name=level]").hidden = t === T;
   $(".tools").oninput = list;
   list();
 }
@@ -99,18 +108,23 @@ export function list() {
       String(a[sort]).localeCompare(String(b[sort]), "ru", { numeric: true }),
   );
   // Keep high-use columns visible without changing the Google Sheets schema.
-  const first = [
-    "review_level",
-    "review_next",
-    ...(type === E ? ["translation_ru"] : []),
-    "category",
-  ];
+  const first =
+    type === T
+      ? ["answer", "last_used", "category"]
+      : [
+          "review_level",
+          "review_next",
+          ...(type === E ? ["translation_ru"] : []),
+          "category",
+        ];
   const visible = [
     ...first,
     ...cols(type).filter((k) => !first.includes(k) && k !== "id"),
     "id",
   ];
   const headers = {
+    ...labels,
+    last_used: "Последний показ",
     review_level: "Ур.",
     review_next: "Повтор",
     category: "Категории",
@@ -179,25 +193,29 @@ export function list() {
 function editor(t, r = {}) {
   editing = r;
   modal(
-    r.id ? "Редактирование" : names[t],
+    r.id ? "Редактирование" : names[t] || "Топик",
     `<form id="edit" class="stack">${fields(t)
       .map((k) =>
-        k === "description_html"
-          ? `<label>Описание HTML<textarea name="description_html" required>${esc(r[k])}</textarea></label><div id="preview" class="lesson">${clean(r[k] || "")}</div>`
-          : input(
-              k,
-              labels[k] || "Пример " + k[8] + " · " + k.slice(-2).toUpperCase(),
-              r[k],
-              "text",
-              "required",
-            ),
+        k === "answer"
+          ? `<label>${labels.answer}<textarea name="answer" required>${esc(r.answer)}</textarea></label>`
+          : k === "description_html"
+            ? `<label>Описание HTML<textarea name="description_html" required>${esc(r[k])}</textarea></label><div id="preview" class="lesson">${clean(r[k] || "")}</div>`
+            : input(
+                k,
+                labels[k] ||
+                  "Пример " + k[8] + " · " + k.slice(-2).toUpperCase(),
+                k === "category" && t === T ? r[k] || "Speaking" : r[k],
+                "text",
+                "required",
+              ),
       )
       .join(
         "",
       )}<details id="fullpreview"><summary>Предпросмотр карточки</summary><div></div></details><button class="primary">Сохранить</button></form>`,
   );
-  $("[name=description_html]").oninput = (e) =>
-    ($("#preview").innerHTML = clean(e.target.value));
+  if (t !== T)
+    $("[name=description_html]").oninput = (e) =>
+      ($("#preview").innerHTML = clean(e.target.value));
   function preview() {
     if (!$("#edit")) return;
     const data = Object.fromEntries(new FormData($("#edit")));
@@ -211,13 +229,25 @@ function editor(t, r = {}) {
   $("#edit").onsubmit = (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
-    data.description_html = clean(data.description_html);
+    if (t !== T) data.description_html = clean(data.description_html);
     commit(r.id ? { ...r, ...data } : create(t, data)).catch((e) =>
       toast(e.message),
     );
   };
 }
 async function commit(row, remove = false) {
+  if (
+    !remove &&
+    row.type === E &&
+    (!row.id ||
+      !find(row.id) ||
+      find(row.id).transcription !== row.transcription) &&
+    (!/^[a-zA-Z '\-]+$/.test(row.transcription) ||
+      !/[A-Z]/.test(row.transcription))
+  )
+    throw Error(
+      "Запишите произношение латиницей и выделите ударение заглавными буквами",
+    );
   if (editing?.id === row.id && !find(row.id))
     throw Error("Запись уже удалена");
   await save(row, remove);
@@ -236,7 +266,7 @@ export const actions = {
     const r = find(id);
     modal(
       title(r),
-      `<div class="row wrap"><small>Уровень ${r.review_level} · ${esc(r.category)}</small>${sound(title(r))}</div>${content(r)}<div class="row">${btn("edit", "Редактировать", "primary", id)}${btn("delete", "Удалить", "danger", id)}</div>`,
+      `<div class="row wrap"><small>${r.type === T ? "Топик" : "Уровень " + r.review_level} · ${esc(r.category)}</small>${sound(title(r))}</div>${content(r)}<div class="row">${btn("edit", "Редактировать", "primary", id)}${btn("delete", "Удалить", "danger", id)}</div>`,
     );
   },
   edit: (id) => editor(find(id).type, find(id)),
@@ -274,12 +304,15 @@ export const actions = {
     modal(
       "Добавить материал",
       '<div class="stack">' +
-        [G, E].map((t) => btn("new", icon(t) + names[t], "", t)).join("") +
+        [G, E]
+          .map((t) => btn("new", icon(t) + names[t] || "Топик", "", t))
+          .join("") +
+        btn("manual", icon("mic") + "Топик", "", "Topics") +
         "</div>",
     ),
   new: (t) =>
     modal(
-      names[t],
+      names[t] || "Топик",
       `<div class="stack">${input("topic", t === G ? "Тема" : "Выражение")}<label>Что хотите изучить?<textarea name="note"></textarea></label>${cfg.url ? btn("ai", "Создать с AI", "primary", t) : "<small>Для генерации подключите AI в настройках.</small>"}${btn("blank", "Заполнить вручную", "", t)}</div>`,
     ),
   blank: (t) => editor(t, { [fields(t)[0]]: $("[name=topic]").value }),

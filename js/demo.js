@@ -102,7 +102,24 @@ export function demo() {
     const category = a.pop(),
       examples = a.pop(),
       desc = a.pop(),
-      values = [...a, "<p>" + desc + "</p>", ...examples.split("|"), category];
+      values = [
+        ...a,
+        "<p>" + desc + "</p>",
+        ...examples.split("|"),
+        ...(t === E
+          ? [
+              [
+                "get ON the bus",
+                "take a BREAK",
+                "LOOK for",
+                "give me a HAND",
+                "on my WAY",
+                "no WORries",
+              ][(i - 1) / 2],
+            ]
+          : []),
+        category,
+      ];
     return create(t, {
       ...Object.fromEntries(fields(t).map((k, n) => [k, values[n]])),
       review_level: i >= 9 ? 10 : i % 5,

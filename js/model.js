@@ -1,28 +1,51 @@
 export const G = "Grammar",
   E = "Expressions",
-  types = [G, E],
+  T = "Topics",
+  D = "Daily",
+  types = [G, E, T, D],
   names = { Grammar: "Грамматика", Expressions: "Выражения" };
 export const nums = [1, 2, 3],
-  fields = (t) => [
-    ...(t === G
-      ? ["title"]
-      : ["expression_en", "meaning_en", "translation_ru"]),
-    "description_html",
-    ...nums.flatMap((i) => ["example_" + i + "_en", "example_" + i + "_ru"]),
-    "category",
-  ];
-export const cols = (t) => [
-  "id",
-  ...fields(t).slice(0, -1),
-  "review_level",
-  "review_last",
-  "review_next",
-  "sprint_progress_json",
-  "created_at",
-  "updated_at",
-  "category",
-];
-export const title = (r) => r.title || r.expression_en,
+  fields = (t) =>
+    t === T
+      ? ["question", "answer", "category"]
+      : [
+          ...(t === G
+            ? ["title"]
+            : ["expression_en", "meaning_en", "translation_ru"]),
+          "description_html",
+          ...nums.flatMap((i) => [
+            "example_" + i + "_en",
+            "example_" + i + "_ru",
+          ]),
+          ...(t === E ? ["transcription"] : []),
+          "category",
+        ];
+export const cols = (t) =>
+  t === T
+    ? [
+        "id",
+        "question",
+        "answer",
+        "last_used",
+        "created_at",
+        "updated_at",
+        "category",
+      ]
+    : t === D
+      ? ["id", "session", "created_at", "updated_at"]
+      : [
+          "id",
+          ...fields(t).slice(0, t === E ? -2 : -1),
+          "review_level",
+          "review_last",
+          "review_next",
+          "sprint_progress_json",
+          "created_at",
+          "updated_at",
+          ...(t === E ? ["transcription"] : []),
+          "category",
+        ];
+export const title = (r) => r.title || r.expression_en || r.question,
   tags = (r) =>
     r.category
       .split(";")
@@ -51,6 +74,15 @@ export function day(offset = 0, date = new Date()) {
 export const due = (r) => !r.review_next || r.review_next <= day();
 export function create(type, data) {
   const now = new Date().toISOString();
+  if ([T, D].includes(type))
+    return {
+      type,
+      id: crypto.randomUUID(),
+      created_at: now,
+      updated_at: now,
+      ...(type === T ? { last_used: "", category: "Speaking" } : {}),
+      ...data,
+    };
   return {
     type,
     id: crypto.randomUUID(),
@@ -70,13 +102,21 @@ export function validate(r) {
     !Number.isFinite(Date.parse(r.updated_at))
   )
     throw Error("Проверьте id и updated_at");
+  if (r.type === D) {
+    if (!JSON.parse(r.session)?.date) throw Error("Повреждена тренировка");
+    return r;
+  }
+  if (r.type === E) r.transcription ??= "";
   if (
     !types.includes(r.type) ||
     !r.id ||
-    fields(r.type).some((k) => typeof r[k] !== "string" || !r[k].trim()) ||
+    fields(r.type)
+      .filter((k) => k !== "transcription")
+      .some((k) => typeof r[k] !== "string" || !r[k].trim()) ||
     !tags(r).length
   )
     throw Error("Заполните все поля материала");
+  if (r.type === T) return r;
   if (
     !Number.isInteger(r.review_level) ||
     r.review_level < 0 ||
@@ -122,8 +162,9 @@ export function review(r, grade, cfg) {
   };
 }
 export function cards(r) {
+  if (r.type !== E) return [];
   const p = JSON.parse(r.sprint_progress_json);
-  return (r.type === G ? nums : [0, ...nums]).map((i) => {
+  return [0, ...nums].map((i) => {
     const id = r.id + "-" + i;
     return {
       id,

@@ -1,5 +1,6 @@
 import { G, E, names, day, due, cards, title } from "./model.js";
-import { cfg, state, sync, busy, error } from "./store.js";
+import { dashboard, dailyActions, exitDaily } from "./daily.js";
+import { materials, cfg, state, sync, busy, error } from "./store.js";
 import {
   $,
   btn,
@@ -34,11 +35,13 @@ const nav = (k) =>
     k,
   );
 function home() {
-  const rows = state.rows,
+  const rows = materials(),
     n = rows.length,
     done = rows.filter((r) => r.review_level === 10).length,
     pct = n ? Math.round((done / n) * 100) : 0;
-  page.innerHTML = `<div class="grid heroes">${["review", "sprint"].map((k, i) => `<article class="${k}"><img src="icons/${i ? "rocket" : "fox"}.svg" alt=""><div><div class="badge">${icon(k)}${i ? "Устный перевод" : "На сегодня"}</div><h2>${sections[k]}</h2><p>${num(i ? rows.flatMap(cards).filter((c) => !c.next || c.next <= day()).length : rows.filter(due).length)}</p>${btn("go", "Начать " + icon("next"), i ? "green" : "primary", k)}</div></article>`).join("")}</div>
+  page.innerHTML =
+    dashboard() +
+    `<div class="grid heroes">${["review", "sprint"].map((k, i) => `<article class="${k}"><img src="icons/${i ? "rocket" : "fox"}.svg" alt=""><div><div class="badge">${icon(k)}${i ? "Устный перевод" : "На сегодня"}</div><h2>${sections[k]}</h2><p>${num(i ? rows.flatMap((r) => cards(r).slice(0, 1)).filter((c) => !c.next || c.next <= day()).length : rows.filter(due).length)}</p>${btn("go", "Начать " + icon("next"), i ? "green" : "primary", k)}</div></article>`).join("")}</div>
  <h2 class="heading">Мой прогресс</h2><div class="panel overview"><div class="row"><div class="ring" style="--pct:${pct}%"><b>${pct}%</b></div><div><h3>${done} из ${n}</h3><small>Материалов изучено</small></div></div>
  <div class="stack">${[G, E]
    .map((t) => {
@@ -84,12 +87,13 @@ function status() {
     !!error || !navigator.onLine || !!Object.keys(state.conflicts).length,
   );
   statusInfo();
-  if (!busy && !running) {
+  if (!busy && !running && !document.querySelector("#journey")) {
     if (current === "home") home();
     else list();
   }
 }
 function go(k) {
+  exitDaily();
   leave();
   dialog.close();
   current = k;
@@ -101,7 +105,7 @@ function go(k) {
     btn("more", icon("more") + "<span>Ещё</span>", "more") +
     "</nav>";
   $("header").innerHTML =
-    `<div class="top">${brand}${btn("go", "", "status", "settings")}${btn("add", icon("add") + "<span>Добавить</span>", "primary add")}</div><div class="row title"><h1>${sections[k]}</h1>${k === "home" ? "<small>" + icon("date") + new Date().toLocaleDateString("ru", { weekday: "long", day: "numeric", month: "long" }) + "</small>" : ""}</div>`;
+    `<div class="top">${brand}${btn("go", "", "status", "settings")}${btn("add", icon("add") + "<span>Добавить</span>", "primary add")}</div><div class="row title"><h1>${sections[k] || "Тренировка дня"}</h1>${k === "home" ? "<small>" + icon("date") + new Date().toLocaleDateString("ru", { weekday: "long", day: "numeric", month: "long" }) + "</small>" : ""}</div>`;
   page.innerHTML = "";
   if (k === G || k === E || k === "data")
     library(k === "data" ? G : k, k === "data");
@@ -111,10 +115,27 @@ function go(k) {
   scrollTo(0, 0);
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !running && !dialog.open && current === "home")
-    go("home");
+  if (!document.hidden) {
+    sync();
+    if (
+      !running &&
+      !document.querySelector("#journey") &&
+      !dialog.open &&
+      current === "home"
+    )
+      home();
+  }
 });
 const handlers = {
+  ...dailyActions,
+  daily: () => {
+    go("journey");
+    return dailyActions.daily();
+  },
+  practice: (v) => {
+    go("journey");
+    return dailyActions.practice(v);
+  },
   ...actions,
   ...training,
   ...preferences,
@@ -134,7 +155,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]");
   if (!b) return;
   try {
-    await handlers[b.dataset.a](b.dataset.v);
+    await handlers[b.dataset.a](b.dataset.v, b);
   } catch (err) {
     toast(err.message);
   }

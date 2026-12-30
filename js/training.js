@@ -8,10 +8,12 @@ import {
   sprint,
   normalize,
 } from "./model.js";
-import { state, cfg, find, save, sync } from "./store.js";
+import { materials, state, cfg, find, save, sync } from "./store.js";
 import { $, page, btn, input, select, icon, esc, toast, num } from "./ui.js";
 import { filters, selected, matches, content, sound } from "./library.js";
-let lastTime,
+let hooks,
+  examples = false,
+  lastTime,
   savedVersion,
   fast,
   queue,
@@ -37,24 +39,31 @@ function stop() {
 }
 export function leave() {
   stop();
+  hooks = null;
   if (running) sync();
   running = false;
 }
 export function setup(mode) {
+  examples = mode === "examples";
   fast = mode === "sprint";
-  page.innerHTML = `<div class="panel stack narrow"><h2>Параметры тренировки</h2><label>Материал${select("source", { all: "Всё вместе", ...names })}</label>${filters(state.rows)}${fast ? "<label>Порядок" + select("order", { due: "На сегодня", all: "Все", random: "Случайные" }) + "</label>" : ""}${input("count", "Количество карточек", cfg.count, "number", 'min="1" max="10000"')}${fast ? "<small>При старте запросим доступ к микрофону. Можно отвечать и с клавиатуры.</small>" : ""}${btn("begin", "Начать", "primary")}</div>`;
+  page.innerHTML = `<div class="panel stack narrow"><h2>Параметры тренировки</h2><label>Материал${select("source", fast || examples ? { Expressions: names.Expressions } : { all: "Всё вместе", ...names }, mode)}</label>${filters(materials().filter((r) => !(fast || examples) || r.type === "Expressions"))}${fast ? "<label>Порядок" + select("order", { due: "На сегодня", all: "Все", random: "Случайные" }) + "</label>" : ""}${input("count", "Количество карточек", cfg.count, "number", 'min="1" max="10000"')}${fast ? "<small>При старте запросим доступ к микрофону. Можно отвечать и с клавиатуры.</small>" : ""}${btn("begin", "Начать", "primary")}</div>`;
   page.querySelector(".narrow").oninput = () => selected(page);
 }
 function begin() {
   const source = $("[name=source]").value,
     order = $("[name=order]")?.value || "due",
     chosen = selected(page);
-  let all = state.rows.filter(
+  let all = materials().filter(
     (r) => (source === "all" || source === r.type) && matches(r, chosen),
   );
-  all = fast ? all.flatMap(cards) : all;
+  all =
+    fast || examples
+      ? all.flatMap((r) => (fast ? cards(r).slice(0, 1) : cards(r).slice(1)))
+      : all;
   if (order === "due")
-    all = all.filter((c) => (fast ? !c.next || c.next <= day() : due(c)));
+    all = all.filter((c) =>
+      fast || examples ? !c.next || c.next <= day() : due(c),
+    );
   if (order === "random")
     for (let i = all.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -65,6 +74,28 @@ function begin() {
   queue = all.slice(0, count);
   total = queue.length;
   if (!total) return toast("Нет карточек для этой тренировки");
+  launch();
+}
+export function scheduled(step) {
+  const rows = materials();
+  if (step < 2)
+    return rows
+      .filter((r) => r.type === ["Grammar", "Expressions"][step] && due(r))
+      .map((r) => ({ id: r.id }));
+  return rows
+    .flatMap((r) => (step === 2 ? cards(r).slice(1) : cards(r).slice(0, 1)))
+    .filter((c) => !c.next || c.next <= day())
+    .map(({ id, parent }) => ({ id, parent }));
+}
+export function resumeCards(step, items, callbacks) {
+  fast = step === 3;
+  examples = step === 2;
+  hooks = callbacks;
+  queue = items.slice();
+  total = queue.length;
+  launch();
+}
+function launch() {
   running = true;
   manual = false;
   stats = { correct: 0, errors: 0, hard: 0, times: [], levels: new Map() };
@@ -75,16 +106,16 @@ function next() {
   locked = false;
   if (!queue.length) return finish();
   item = queue.shift();
-  record = find(fast ? item.parent : item.id);
+  record = find(fast || examples ? item.parent : item.id);
   if (!record) return next();
   if (state.conflicts[record.id]) {
-    finish();
+    leave();
     return toast("Сначала разрешите конфликт в настройках");
   }
-  if (fast) item = cards(record).find((c) => c.id === item.id);
-  page.innerHTML = `<div class="narrow"><div class="row">Осталось ${num(queue.length + 1)}${btn("finish", "Завершить", "link")}</div><progress max="${total}" value="${total - queue.length - 1}"></progress>
- <div class="panel practice"><small>${fast ? "Переведите на английский" : "Вспомните правило или значение"} · Уровень ${fast ? item.level : record.review_level}</small>
- <h1>${esc(fast ? item.ru : title(record))}</h1><div id="answer">${fast ? `<div class="stack"><div class="row"><input id="typed" lang="en" autocomplete="off" placeholder="Ваш ответ">${btn("listen", icon("mic"), "round")}</div><small id="voice"></small>${btn("submit", "Проверить", "primary")}<div class="row">${btn("skip", "Не знаю")}${btn("accept", "Засчитать ответ")}</div></div>` : btn("reveal", "Показать ответ", "primary")}</div></div></div>`;
+  if (fast || examples) item = cards(record).find((c) => c.id === item.id);
+  page.innerHTML = `<div class="narrow"><div class="row">${hooks?.label ? hooks.label + " ·" : ""} ${num(queue.length + 1)}${hooks ? btn("go", "Пауза", "link", "home") : btn("finish", "Завершить", "link")}</div><progress max="${total}" value="${total - queue.length - 1}"></progress>
+ <div class="panel practice"><small>${fast || examples ? "Переведите на английский" : "Вспомните правило или значение"} · Уровень ${fast || examples ? item.level : record.review_level}</small>
+ <h1>${esc(fast || examples ? item.ru : title(record))}</h1><div id="answer">${fast ? `<div class="stack"><div class="row"><input id="typed" lang="en" autocomplete="off" placeholder="Ваш ответ">${btn("listen", icon("mic"), "round")}</div><small id="voice"></small>${btn("submit", "Проверить", "primary")}<div class="row">${btn("skip", "Не знаю")}${hooks ? "" : btn("accept", "Засчитать ответ")}</div></div>` : btn("reveal", "Показать ответ", "primary")}</div></div></div>`;
   start = performance.now();
   firstKey = null;
   if (fast) {
@@ -145,22 +176,52 @@ function listen() {
     manual = true;
   }
 }
+function exampleGrade(grade) {
+  const progress = JSON.parse(record.sprint_progress_json);
+  const result = review(
+    {
+      review_level: item.level,
+      review_last: item.history.at(-1)?.date,
+      review_next: item.next,
+    },
+    grade,
+    cfg,
+  );
+  progress[item.id] = {
+    id: item.id,
+    level: result.review_level,
+    next: result.review_next,
+    history: [...item.history, { date: day(), grade }],
+  };
+  return { ...record, sprint_progress_json: JSON.stringify(progress) };
+}
+function checkpoint(row, future) {
+  return hooks
+    ? hooks.save(
+        row,
+        future.map(({ id, parent }) => ({ id, parent })),
+      )
+    : save(row, false, false);
+}
 async function grade(v) {
   if (locked) return;
   locked = true;
   const n = Number(v),
-    r = review(record, n, cfg);
+    r = examples ? exampleGrade(n) : review(record, n, cfg);
   try {
-    await save(r, false, false);
+    await checkpoint(r, n < 0 ? [...queue, item] : queue);
   } catch (e) {
     locked = false;
     throw e;
   }
   if (!running) return;
-  stats.levels.set(r.id, r.review_level);
+  stats.levels.set(
+    item.id,
+    examples ? cards(r).find((c) => c.id === item.id).level : r.review_level,
+  );
   if (n < 0) {
     stats.errors++;
-    queue.push(r);
+    queue.push(item);
   } else if (n === 0) stats.hard++;
   else stats.correct++;
   next();
@@ -182,7 +243,9 @@ async function answer(text, time, result) {
   const id = item.id,
     correct = result === "ok";
   try {
-    await save(row, false, false);
+    const future = queue.slice();
+    if (gap) future.splice(gap, 0, item);
+    await checkpoint(row, future);
   } catch (e) {
     locked = false;
     throw e;
@@ -198,12 +261,14 @@ async function answer(text, time, result) {
   $(".practice").classList.remove("failure");
   $(".practice").classList.add(correct ? "success" : "failure");
   $("#answer").innerHTML =
-    `<h3>${correct ? "Верно!" : result === "skip" ? "Запомните ответ" : "Попробуем ещё раз"}</h3>${result === "bad" ? "<p>Ваш ответ · " + diff(text, item.en) + "</p>" : ""}<div class="example">${sound(item.en)}<b>${esc(item.en)}</b>${result === "bad" ? "<small>" + diff(item.en, text) + "</small>" : ""}</div><p>${gap ? "Вернётся в очередь" : "На сегодня готово"}</p>${correct ? "" : '<div class="wrap">' + btn("next", "Дальше", "primary") + (result === "bad" ? btn("override", "Засчитать ответ") : "") + "</div>"}`;
+    `<h3>${correct ? "Верно!" : result === "skip" ? "Запомните ответ" : "Попробуем ещё раз"}</h3>${result === "bad" ? "<p>Ваш ответ · " + diff(text, item.en) + "</p>" : ""}<div class="example">${sound(item.en)}<b>${esc(item.en)}</b>${result === "bad" ? "<small>" + diff(item.en, text) + "</small>" : ""}</div><p>${gap ? "Вернётся в очередь" : "На сегодня готово"}</p>${correct ? "" : '<div class="wrap">' + btn("next", "Дальше", "primary") + (result === "bad" && !hooks ? btn("override", "Засчитать ответ") : "") + "</div>"}`;
   if (correct) timer = setTimeout(next, 950);
 }
 function finish() {
   if (!running) return;
+  const done = hooks?.done;
   leave();
+  if (done) return done();
   const { times, levels } = stats;
   page.innerHTML = `<div class="panel narrow stack"><h2>Тренировка завершена</h2>Верно · ${stats.correct}<br>Ошибок и пропусков · ${stats.errors}<br>${fast ? "Средняя реакция · " + (times.length ? (times.reduce((a, b) => a + b) / times.length).toFixed(1) + " с" : "—") : "С трудом · " + stats.hard}<br>На уровне 10 · ${[...levels.values()].filter((n) => n === 10).length} из ${levels.size}${btn("go", "На главную", "primary", "home")}</div>`;
 }
@@ -226,7 +291,9 @@ export const training = {
   grade,
   reveal: () =>
     ($("#answer").innerHTML =
-      content(record) +
+      (examples
+        ? sound(item.en) + "<p>" + esc(item.en) + "</p>"
+        : content(record)) +
       '<div class="grades">' +
       btn("grade", "Не помню", "danger", "-1") +
       btn("grade", "С трудом", "", "0") +
