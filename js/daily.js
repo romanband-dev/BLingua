@@ -34,7 +34,7 @@ export function dashboard() {
   return `<div class="panel dayplan"><div class="row"><h2>Тренировка дня</h2><b>Серия · ${streak()} дн.</b></div>
  <progress value="${step}" max="9"></progress>
  <small>${step === 9 ? "Все 9 этапов завершены" : `Этап ${step + 1} из 9 · ${names[step]}`}</small>
- <div class="wrap">${step < 9 ? primary("daily", today ? "Продолжить" : "Начать тренировку") : ""}${btn("modes", "Отдельные режимы")}${btn("topics", "Топики")}</div></div>`;
+ <div class="wrap">${step < 9 ? primary("daily", today ? "Продолжить" : "Начать") : ""}</div></div>`;
 }
 let run,
   revision,
@@ -189,10 +189,10 @@ async function draw() {
   if (run.step <= 5) sentence();
   if (run.step === 6) reading();
   if (run.step === 7) writing();
-  if (run.step === 8) speaking();
+  if (run.step === 8) await beginSpeaking();
 }
-function draft(label, voice = false) {
-  return `<label>${label}<textarea id="draft" lang="en" autocorrect="off" spellcheck="false">${esc(run.draft)}</textarea></label>${voice ? '<div class="wrap">' + btn("dictate", icon("mic") + " Произнести") + btn("stopSpeech", "Стоп") + '<small id="micState"></small></div>' : ""}`;
+function draft(label) {
+  return `<label>${label}<textarea id="draft" lang="en" autocorrect="off" spellcheck="false">${esc(run.draft)}</textarea></label>`;
 }
 function bindDraft() {
   $("#draft").oninput = (e) => {
@@ -207,44 +207,111 @@ function bindDraft() {
 }
 function dictate() {
   stopLine();
-  const note = $("#micState"),
-    box = $("#draft"),
-    prefix = box.value.trim();
-  const submit = $("[data-a=speechCheck]");
-  submit.disabled = true;
-  const progress = (text) => (note.textContent = text);
-  function update(text) {
-    box.value = [prefix, text].join(" ").trim();
-    box.dispatchEvent(new Event("input"));
+  const current = run,
+    button = $("[data-a=dictate]"),
+    note = $("#micState");
+  const active = () => run === current && button.isConnected;
+  if (button.dataset.recording) {
+    button.disabled = true;
+    button.textContent = "Обработка…";
+    finishMic();
+    return;
   }
-  progress("Подключение…");
+  button.disabled = true;
+  note.textContent = "";
+  button.textContent = "Подключение…";
+  let finalText = "";
   listenEnglish({
     long: true,
-    progress,
-    ready: () => progress("Слушаю…"),
-    partial: update,
-    result: update,
+    ready: () => {
+      button.disabled = false;
+      button.dataset.recording = "yes";
+      button.textContent = "Завершить запись";
+    },
+    progress: (text) => {
+      button.textContent = text;
+    },
+    result: (text) => {
+      finalText = text;
+    },
     end: () => {
-      submit.disabled = false;
-      progress("Запись завершена");
+      if (!active()) return;
+      run.draft = finalText;
+      persist().catch((e) => toast(e.message));
+      speaking();
     },
     error: (message) => {
-      submit.disabled = false;
+      if (!active()) return;
+      delete button.dataset.recording;
+      button.disabled = false;
+      button.textContent = "Начать запись";
       note.innerHTML =
         esc(message) +
         (cfg.url
           ? btn("cloudSpeak", "Распознать аудио через OpenAI", "link")
-          : "");
+          : "") +
+        btn("typeSpeech", "Ввести вручную", "link");
     },
   });
+}
+
+// Compare normalized words with every accepted translation and align the closest one.
+function compareTranslation(answer, variants) {
+  const words = normalize(answer).split(" ").filter(Boolean);
+  const matches = variants.map((variant) => {
+    const target = normalize(variant).split(" ");
+    const cost = Array.from({ length: words.length + 1 }, (_, i) =>
+      Array.from({ length: target.length + 1 }, (_, j) => i + j),
+    );
+    for (let i = 1; i <= words.length; i++)
+      for (let j = 1; j <= target.length; j++) {
+        cost[i][j] = Math.min(
+          cost[i - 1][j] + 1,
+          cost[i][j - 1] + 1,
+          cost[i - 1][j - 1] + Number(words[i - 1] !== target[j - 1]),
+        );
+      }
+    return { target, cost, variant, distance: cost.at(-1).at(-1) };
+  });
+  const { target, cost, variant } = matches.sort(
+    (a, b) => a.distance - b.distance,
+  )[0];
+  let i = words.length,
+    j = target.length;
+  const notes = [];
+  while (i || j) {
+    if (i && j && words[i - 1] === target[j - 1]) {
+      i--;
+      j--;
+      continue;
+    }
+    if (i && j && cost[i][j] === cost[i - 1][j - 1] + 1) {
+      notes.push("Замените «" + words[--i] + "» на «" + target[--j] + "»");
+    } else if (i && cost[i][j] === cost[i - 1][j] + 1) {
+      notes.push("Уберите «" + words[--i] + "»");
+    } else {
+      j--;
+      notes.push(
+        "Добавьте «" +
+          target[j] +
+          "»" +
+          (j ? " после «" + target[j - 1] + "»" : " в начале"),
+      );
+    }
+  }
+  return { answer, variant, notes: notes.reverse() };
+}
+function correction(mistake) {
+  if (!mistake) return "";
+  if (typeof mistake === "string")
+    return '<div class="correction">' + esc(mistake) + "</div>";
+  return `<div class="correction"><small>Ваш ответ</small>${esc(mistake.answer)}<ul>${mistake.notes.map((n) => "<li>" + esc(n) + "</li>").join("")}</ul><small>Ближайший вариант</small><b>${esc(mistake.variant)}</b></div>`;
 }
 const triangle =
   '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></svg>';
 function sentence() {
   const audio = run.step === 4;
-  const mistake = run.mistake
-    ? '<div class="correction">' + esc(run.mistake) + "</div>"
-    : "";
+  const mistake = correction(run.mistake);
   if (audio) {
     frame(
       `<small>${run.i + 1} / 5</small><button type="button" aria-label="Прослушать" class="playCircle" data-a="playLine" ${run.plays >= 3 ? "disabled" : ""}>${triangle}</button><small id="plays">${run.plays} / 3</small>`,
@@ -311,7 +378,8 @@ function textAnswer() {
 async function checkLine() {
   const audio = run.step === 4;
   if (audio && !run.plays) throw Error("Сначала прослушайте фразу");
-  const answer = normalize(textAnswer());
+  const original = textAnswer();
+  const answer = normalize(original);
   const variants = audio
     ? [run.pack.listen[run.i]]
     : run.pack.translate[run.i].answers;
@@ -320,10 +388,11 @@ async function checkLine() {
       audio && run.plays < 3
         ? "Есть отличия. Попробуйте ещё раз."
         : variants[0];
-    if (!audio) run.draft = "";
+    if (!audio) run.mistake = compareTranslation(original, variants);
     await persist();
     sentence();
-    $("#draft").select();
+    if (audio) $("#draft").select();
+    else $("#draft").focus();
     return;
   }
   window.speechSynthesis?.cancel();
@@ -428,26 +497,35 @@ async function writeCheck() {
 }
 function speaking() {
   if (!run.topics) {
-    const count = topics().length;
     frame(
-      "<h2>Три вопроса вслух</h2>" +
-        (count < 3
-          ? `<p>Добавьте ещё ${3 - count} топика через «+».</p>${btn("refreshTopics", "Обновить")}`
-          : primary("beginSpeaking", "Начать")),
+      `<p>Добавьте ещё ${3 - topics().length} топика через «+».</p>${btn("refreshTopics", "Обновить")}`,
     );
     return;
   }
   const q = run.topics[run.i],
     result = run.verdict;
-  frame(
-    `<small>Вопрос ${run.i + 1} / 3</small><h2>${esc(q.question)}</h2>` +
-      (result
-        ? `<p>${esc(run.draft)}</p><h3>${result.pass ? "Ответ принят" : "Попробуйте ещё раз"}</h3><p>${esc(result.feedback)}</p><b>Конструкции</b><p>${esc(result.patterns)}</p><details><summary>Эталон</summary>${esc(q.answer)}</details>${primary("speechNext", result.pass ? "Дальше" : "Перезаписать")}`
-        : draft("Расшифровка ответа", true) +
-          "<small>Проверьте расшифровку. AI получит только текст.</small>" +
-          primary("speechCheck", "Отправить на проверку")),
-  );
-  if (!result) bindDraft();
+  const question = `<h2>${esc(q.question)}</h2>`;
+  if (result) {
+    frame(
+      question +
+        `<p>${esc(run.draft)}</p><h3>${result.pass ? "Ответ принят" : "Попробуйте ещё раз"}</h3><p>${esc(result.feedback)}</p><b>Конструкции</b><p>${esc(result.patterns)}</p><details><summary>Эталон</summary>${esc(q.answer)}</details>${primary("speechNext", result.pass ? "Дальше" : "Перезаписать")}`,
+    );
+  } else if (run.draft || run.typing) {
+    frame(
+      question +
+        draft("Ваш ответ") +
+        primary("speechCheck", "Проверить") +
+        btn("rerecord", "Перезаписать"),
+    );
+    bindDraft();
+  } else {
+    frame(
+      question +
+        primary("dictate", icon("mic") + " Начать запись") +
+        '<small id="micState" role="status"></small>',
+    );
+    $(".exercise").classList.add("questionOnly");
+  }
 }
 async function speechCheck() {
   const text = textAnswer(),
@@ -463,12 +541,14 @@ async function speechNext() {
   const passed = run.verdict.pass;
   delete run.verdict;
   run.draft = "";
+  delete run.typing;
   if (passed) run.i++;
   if (run.i === 3) return advance();
   await persist();
   speaking();
 }
 async function beginSpeaking() {
+  if (run.topics) return speaking();
   run.topics = topics().slice(0, 3);
   if (run.topics.length < 3) {
     delete run.topics;
@@ -512,9 +592,19 @@ export const dailyActions = {
   practice: (v) => start(v),
   retryDay: () => start(solo ? run.step : undefined),
   backHome: () => document.querySelector("nav [data-v=home]").click(),
-  refreshTopics: speaking,
+  refreshTopics: beginSpeaking,
+  typeSpeech: () => {
+    run.typing = true;
+    speaking();
+  },
+  rerecord: async () => {
+    delete run.typing;
+    delete run.draft;
+    await persist();
+    speaking();
+  },
   dictate,
-  stopSpeech: finishMic,
+
   cloudSpeak: () => {
     useCloud();
     dictate();

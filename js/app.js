@@ -1,4 +1,4 @@
-import { G, E, names, day, due, cards, title } from "./model.js";
+import { G, E, T, names, day, due, cards, title } from "./model.js";
 import { dashboard, dailyActions, exitDaily } from "./daily.js";
 import { materials, cfg, state, sync, busy, error } from "./store.js";
 import {
@@ -14,7 +14,7 @@ import {
   num,
 } from "./ui.js";
 import { library, list, actions } from "./library.js";
-import { setup, leave, training, running } from "./training.js";
+import { setup, trainOne, leave, training, running } from "./training.js";
 import { settings, statusInfo, preferences } from "./settings.js";
 const sections = {
   home: "Главная",
@@ -34,6 +34,11 @@ const nav = (k) =>
     current === k ? "active" : "",
     k,
   );
+function practiceCount(rows, sprint) {
+  const available = sprint ? rows.flatMap(r => cards(r).slice(0, 1)) : rows;
+  const planned = available.filter(c => sprint ? !c.next || c.next <= day() : due(c));
+  return !planned.length && available.length ? "Свободная практика" : num(planned.length);
+}
 function home() {
   const rows = materials(),
     n = rows.length,
@@ -41,7 +46,7 @@ function home() {
     pct = n ? Math.round((done / n) * 100) : 0;
   page.innerHTML =
     dashboard() +
-    `<div class="grid heroes">${["review", "sprint"].map((k, i) => `<article class="${k}"><img src="icons/${i ? "rocket" : "fox"}.svg" alt=""><div><div class="badge">${icon(k)}${i ? "Устный перевод" : "На сегодня"}</div><h2>${sections[k]}</h2><p>${num(i ? rows.flatMap((r) => cards(r).slice(0, 1)).filter((c) => !c.next || c.next <= day()).length : rows.filter(due).length)}</p>${btn("go", "Начать " + icon("next"), i ? "green" : "primary", k)}</div></article>`).join("")}</div>
+    `<div class="grid heroes">${["review", "sprint"].map((k, i) => `<article class="${k}"><img src="icons/${i ? "rocket" : "fox"}.svg" alt=""><div><div class="badge">${icon(k)}${i ? "Устный перевод" : "На сегодня"}</div><h2>${sections[k]}</h2><p>${practiceCount(rows,i)}</p>${btn("go", "Начать " + icon("next"), i ? "green" : "primary", k)}</div></article>`).join("")}</div>
  <h2 class="heading">Мой прогресс</h2><div class="panel overview"><div class="row"><div class="ring" style="--pct:${pct}%"><b>${pct}%</b></div><div><h3>${done} из ${n}</h3><small>Материалов изучено</small></div></div>
  <div class="stack">${[G, E]
    .map((t) => {
@@ -50,20 +55,29 @@ function home() {
      return `<div class="${t}"><div class="row"><b>${names[t]}</b><small>${d} / ${group.length}</small></div><progress max="${group.length || 1}" value="${d}"></progress></div>`;
    })
    .join("")}</div></div>
- <h2 class="heading">Недавно добавленные</h2><div class="panel recent">${
-   [...rows]
-     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-     .slice(0, 10)
-     .map((r) =>
-       btn(
-         "view",
-         `<i class="${r.type}">${icon(r.type)}</i><div>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></div><small>Ур. ${r.review_level}</small>${icon("next")}`,
-         "",
-         r.id,
-       ),
-     )
-     .join("") || btn("add", "Добавить первый материал")
- }</div>`;
+ <h2 class="heading">Мои материалы</h2><div class="shelves">${[G, E, T].map(shelf).join("")}</div>`;
+}
+function shelf(type) {
+  const rows = state.rows
+    .filter((r) => r.type === type)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const heading = btn(
+    type === T ? "topics" : "go",
+    `<b>${names[type] || "Топики"}</b><small>${rows.length}</small>${icon("next")}`,
+    "shelfTitle",
+    type,
+  );
+  const items = rows
+    .map((r) =>
+      btn(
+        "view",
+        `<span>${esc(title(r))}<small>${esc(r.translation_ru || r.category.split(";").join(" · "))}</small></span>${type === T ? "" : "<small>Ур. " + r.review_level + "</small>"}`,
+        "shelfItem",
+        r.id,
+      ),
+    )
+    .join("");
+  return `<section class="panel shelf">${heading}<div class="shelfScroll">${items || btn(type === T ? "manual" : "new", "+ Добавить", "link", type)}</div></section>`;
 }
 function status() {
   const label = error
@@ -109,6 +123,7 @@ function go(k) {
     brand +
     "<nav>" +
     Object.keys(sections).map(nav).join("") +
+    btn("modes", icon("mic") + "Другие режимы", "desktopModes") +
     btn("more", icon("more") + "<span>Ещё</span>", "more") +
     "</nav>";
   $("header").innerHTML =
@@ -143,6 +158,14 @@ const handlers = {
     go("journey");
     return dailyActions.practice(v);
   },
+  trainOne: (id) => {
+    go("journey");
+    trainOne(id, false);
+  },
+  sprintOne: (id) => {
+    go("journey");
+    trainOne(id, true);
+  },
   ...actions,
   ...training,
   ...preferences,
@@ -155,6 +178,7 @@ const handlers = {
       "Разделы",
       '<div class="stack">' +
         ["sprint", "data", "settings"].map(nav).join("") +
+        btn("modes", "Другие режимы") +
         "</div>",
     ),
 };

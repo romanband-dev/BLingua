@@ -48,7 +48,7 @@ export function leave() {
 export function setup(mode) {
   examples = mode === "examples";
   fast = mode === "sprint";
-  page.innerHTML = `<div class="panel stack narrow"><h2>Параметры тренировки</h2><label>Материал${select("source", fast || examples ? { Expressions: names.Expressions } : { all: "Всё вместе", ...names }, mode)}</label>${filters(materials().filter((r) => !(fast || examples) || r.type === "Expressions"))}${fast ? "<label>Порядок" + select("order", { due: "На сегодня", all: "Все", random: "Случайные" }) + "</label>" : ""}${input("count", "Количество карточек", cfg.count, "number", 'min="1" max="10000"')}${fast ? "<small>При старте запросим доступ к микрофону. Можно отвечать и с клавиатуры.</small>" : ""}${btn("begin", "Начать", "primary")}</div>`;
+  page.innerHTML = `<div class="panel stack narrow"><h2>Параметры тренировки</h2><label>Материал${select("source", fast || examples ? { Expressions: names.Expressions } : { all: "Всё вместе", ...names }, mode)}</label>${filters(materials().filter((r) => !(fast || examples) || r.type === "Expressions"))}<label>Порядок${select("order", { due: "На сегодня", all: "Все", random: "Случайные" })}</label>${input("count", "Количество карточек", cfg.count, "number", 'min="1" max="10000"')}${fast ? "<small>При старте запросим доступ к микрофону. Можно отвечать и с клавиатуры.</small>" : ""}${btn("begin", "Начать", "primary")}</div>`;
   page.querySelector(".narrow").oninput = () => selected(page);
 }
 function begin() {
@@ -67,8 +67,7 @@ function begin() {
     const planned = all.filter((c) =>
       fast || examples ? !c.next || c.next <= day() : due(c),
     );
-    extra = !planned.length && all.length > 0;
-    all = extra ? shuffle(all) : planned;
+    all = planned.length ? planned : shuffle(all);
   } else if (order === "random") shuffle(all);
   const count = $("[name=count]").valueAsNumber;
   if (!$("[name=count]").reportValidity() || !count) return;
@@ -99,6 +98,18 @@ export function resumeCards(step, items, callbacks) {
   hooks = callbacks;
   queue = items.slice();
   total = queue.length;
+  launch();
+}
+export function trainOne(id, isSprint) {
+  const row = find(id);
+  fast = isSprint;
+  examples = false;
+  extra = false;
+  queue = [fast ? cards(row)[0] : row];
+  total = 1;
+  document.querySelector(".title h1").textContent = fast
+    ? "Спринт"
+    : "Повторение";
   launch();
 }
 function launch() {

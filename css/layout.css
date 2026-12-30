@@ -902,3 +902,101 @@ tbody tr:hover td {
 #answer #rescue:empty {
   display: none;
 }
+.shelves {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.shelf.panel {
+  padding: 0 14px;
+  border-radius: 16px;
+  min-width: 0;
+}
+.shelf button {
+  width: 100%;
+  background: none;
+  justify-content: flex-start;
+  border-radius: 0;
+  padding: 10px 0;
+  text-align: left;
+}
+.shelf .shelfTitle {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+.shelfTitle svg {
+  margin-left: auto;
+  color: var(--accent);
+  width: 18px;
+}
+.shelfScroll {
+  max-height: 218px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.shelf .shelfItem {
+  font-size: 14px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+}
+.shelfItem + button {
+  border-top: 1px solid var(--line);
+}
+.shelfItem span {
+  min-width: 0;
+}
+.shelfItem small {
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shelfItem > small {
+  flex-shrink: 0;
+}
+.shelf button:hover {
+  color: var(--accent);
+}
+.trainOne {
+  margin-bottom: 16px;
+}
+.dayplan .wrap:empty {
+  display: none;
+}
+@media (max-width: 920px) {
+  nav .desktopModes {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .shelves {
+    grid-template-columns: 1fr;
+  }
+  .shelfScroll {
+    max-height: 161px;
+  }
+}
+.exercise.questionOnly {
+  min-height: 240px;
+  text-align: center;
+  align-content: center;
+  justify-items: center;
+  gap: 28px;
+}
+.questionOnly #micState:empty {
+  display: none;
+}
+.questionOnly button[data-recording] {
+  color: white;
+  background: #bd3c51;
+  box-shadow: none;
+}
+.correction ul {
+  margin: 8px 0;
+  padding-left: 19px;
+}
+.correction li {
+  font-size: 14px;
+}
